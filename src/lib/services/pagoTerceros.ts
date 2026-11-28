@@ -64,6 +64,12 @@ export interface LineaPagoTercero {
   /** Solo provisionales: estado de la jornada y su supervisor, para el aviso. */
   jornadaEstado: string | null
   supervisorNombre: string | null
+  /**
+   * Solo provisionales: la persona YA tiene un día ese mismo día en otro
+   * proyecto (aprobado o provisional) → este sería un segundo día completo por
+   * la misma fecha. Sale sin marcar, con aviso. Valor = código de ese proyecto.
+   */
+  mismoDiaEn: string | null
 }
 
 /** Roles que pueden pagar días con la jornada sin aprobar. */
@@ -201,6 +207,7 @@ export async function calcularGruposPagoTerceros(
       provisional: false,
       jornadaEstado: null,
       supervisorNombre: null,
+      mismoDiaEn: null,
     })
   }
 
@@ -266,9 +273,33 @@ export async function calcularGruposPagoTerceros(
           provisional: true,
           jornadaEstado: j.estado,
           supervisorNombre: j.supervisor?.name ?? null,
+          mismoDiaEn: null,
         })
       }
     }
+  }
+
+  // Un día completo por persona y fecha: si alguien aparece ese día en otro
+  // proyecto (horas aprobadas, u otra jornada sin aprobar), el provisional extra
+  // se marca `mismoDiaEn` y sale sin marcar. Entre provisionales se prefiere la
+  // jornada ya cerrada (pendiente, con horas) y luego la de más horas marcadas.
+  const conDiaAprobado = new Map<string, string>() // usuario::fecha → proyecto
+  for (const g of grupos.values()) conDiaAprobado.set(`${g.usuarioId}::${g.fecha}`, g.proyectoCodigo)
+  const porPersonaDia = new Map<string, Grupo[]>()
+  for (const p of provisionales.values()) {
+    const k = `${p.usuarioId}::${p.fecha}`
+    if (!porPersonaDia.has(k)) porPersonaDia.set(k, [])
+    porPersonaDia.get(k)!.push(p)
+  }
+  for (const [k, lista] of porPersonaDia) {
+    lista.sort((a, b) =>
+      Number(b.jornadaEstado === 'pendiente') - Number(a.jornadaEstado === 'pendiente') ||
+      (b.horasMarcadas ?? 0) - (a.horasMarcadas ?? 0))
+    const aprobadoEn = conDiaAprobado.get(k)
+    lista.forEach((p, i) => {
+      if (aprobadoEn) p.mismoDiaEn = aprobadoEn
+      else if (i > 0) p.mismoDiaEn = lista[0].proyectoCodigo
+    })
   }
 
   const aLinea = (g: Grupo): LineaPagoTercero => {

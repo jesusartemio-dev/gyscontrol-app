@@ -207,6 +207,8 @@ export interface LineaPagoTercero {
   provisional: boolean
   jornadaEstado: string | null
   supervisorNombre: string | null
+  /** La persona ya cobra ese mismo día en este otro proyecto: sale sin marcar. */
+  mismoDiaEn: string | null
 }
 
 export interface PreviewPagoTercerosResult {

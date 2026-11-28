@@ -113,7 +113,7 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
       // salida; si falta algún marcaje, sin marcar para que se decida a mano.
       const editables = data.map((l) => ({
         ...l,
-        incluido: !l.provisional || l.estadoAsistencia === 'completo',
+        incluido: !l.provisional || (l.estadoAsistencia === 'completo' && !l.mismoDiaEn),
         monto: l.subtotal,
       }))
       setLineas(editables)
@@ -358,6 +358,12 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
                               jornada {l.jornadaEstado === 'pendiente' ? 'sin aprobar' : 'sin cerrar'}
                             </Badge>
                           ) : null}
+                          {l.mismoDiaEn && (
+                            <Badge variant="outline" className="text-[10px] gap-1 text-red-700 border-red-300 bg-red-50">
+                              <ShieldAlert className="h-3 w-3" />
+                              ya cobra este día en {l.mismoDiaEn}
+                            </Badge>
+                          )}
                           <Badge variant="outline" className={`text-[10px] gap-1 ${info.className}`}>
                             <Icono className="h-3 w-3" />
                             {l.provisional && l.estadoAsistencia === 'sin_salida' ? 'sin salida marcada' : info.label}
