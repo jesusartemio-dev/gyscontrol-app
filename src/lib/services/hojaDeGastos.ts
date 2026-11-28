@@ -203,12 +203,18 @@ export interface LineaPagoTercero {
   horaIngreso: string | null
   horaSalida: string | null
   horasMarcadas: number | null
+  /** Jornada de campo aún sin aprobar: se paga 1 día por marcaje (pago provisional). */
+  provisional: boolean
+  jornadaEstado: string | null
+  supervisorNombre: string | null
 }
 
 export interface PreviewPagoTercerosResult {
   lineas: LineaPagoTercero[]
   horasPorDia: number
   tipoCambio: number
+  /** El usuario puede pagar días con jornada sin aprobar (admin, gerente, coordinador). */
+  puedeProvisional?: boolean
 }
 
 export async function previsualizarPagoTerceros(params: {

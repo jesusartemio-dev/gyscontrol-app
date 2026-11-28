@@ -106,10 +106,16 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
       setLoadingPreview(true)
       const { lineas: data } = await previsualizarPagoTerceros({ fechaDesde: desde, fechaHasta: hasta })
       if (data.length === 0) {
-        toast.info('No hay horas de terceros aprobadas y sin liquidar en ese rango')
+        toast.info('No hay días de terceros por pagar en ese rango')
         return
       }
-      const editables = data.map((l) => ({ ...l, incluido: true, monto: l.subtotal }))
+      // Provisionales (jornada sin aprobar): marcados solo si tienen ingreso y
+      // salida; si falta algún marcaje, sin marcar para que se decida a mano.
+      const editables = data.map((l) => ({
+        ...l,
+        incluido: !l.provisional || l.estadoAsistencia === 'completo',
+        monto: l.subtotal,
+      }))
       setLineas(editables)
       // Prellenar la descripción sugerida por cada grupo persona+proyecto.
       const porGrupo = new Map<string, LineaEditable[]>()
@@ -119,7 +125,10 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
         porGrupo.get(k)!.push(l)
       }
       const desc: Record<string, string> = {}
-      for (const [k, dias] of porGrupo) desc[k] = descripcionSugerida(dias)
+      for (const [k, dias] of porGrupo) {
+        const incluidos = dias.filter((d) => d.incluido)
+        desc[k] = descripcionSugerida(incluidos.length ? incluidos : dias)
+      }
       setDescripciones(desc)
       setPaso('resumen')
     } catch (error) {
@@ -202,7 +211,18 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
 
   const totalGeneral = lineas.filter((l) => l.incluido).reduce((sum, l) => sum + (Number(l.monto) || 0), 0)
   const personasSinTarifa = new Set(lineas.filter((l) => l.sinTarifa).map((l) => l.usuarioId)).size
-  const diasConProblema = lineas.filter((l) => l.estadoAsistencia !== 'completo').length
+  const diasConProblema = lineas.filter((l) => !l.provisional && l.estadoAsistencia !== 'completo').length
+  // Pago provisional: días cuya jornada de campo aún no está aprobada.
+  const provisionalesIncluidos = lineas.filter((l) => l.provisional && l.incluido)
+  const jornadasPorCerrar = useMemo(() => {
+    const m = new Map<string, Set<string>>() // supervisor → días
+    for (const l of lineas.filter((x) => x.provisional)) {
+      const s = l.supervisorNombre ?? 'Sin supervisor'
+      if (!m.has(s)) m.set(s, new Set())
+      m.get(s)!.add(`${l.proyectoCodigo} ${formatFechaCompacta(l.fecha)}`)
+    }
+    return [...m.entries()]
+  }, [lineas])
 
   // Subtotal por trabajador (suma todos sus días marcados, sin importar en
   // cuántos proyectos — si alguien trabajó en 2, se cuenta igual una vez, ya
@@ -262,7 +282,8 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
               </div>
             </div>
             <p className="text-xs text-muted-foreground">
-              Solo se incluyen horas ya aprobadas y que no formen parte de una liquidación anterior.
+              Se incluyen las horas aprobadas que no se hayan pagado. Admin, gerente y coordinador ven además los días
+              con la jornada sin cerrar o sin aprobar (pago provisional por asistencia, con aviso).
             </p>
           </div>
         )}
@@ -273,6 +294,23 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
               <div className="flex items-center gap-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                 {personasSinTarifa} persona{personasSinTarifa !== 1 && 's'} sin tarifa/día cargada en /rrhh/personal — su monto sale en 0, cárgalo a mano o edítalo ahí primero.
+              </div>
+            )}
+            {jornadasPorCerrar.length > 0 && (
+              <div className="space-y-1 rounded-md border border-orange-300 bg-orange-50 px-3 py-2 text-xs text-orange-800">
+                <p className="flex items-center gap-1.5 font-medium">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                  Pago provisional: {provisionalesIncluidos.length} día(s) marcados con la jornada de campo SIN aprobar
+                </p>
+                <p>
+                  Se pagan como <strong>día completo</strong> según el marcaje de asistencia. Cuando la jornada se apruebe,
+                  esas horas saldrán ya pagadas con esta liquidación. Falta cerrar/aprobar:
+                </p>
+                <ul className="list-disc pl-5">
+                  {jornadasPorCerrar.map(([sup, dias]) => (
+                    <li key={sup}><strong>{sup}</strong>: {[...dias].join(', ')}</li>
+                  ))}
+                </ul>
               </div>
             )}
             {diasConProblema > 0 && (
@@ -304,7 +342,7 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
                         />
                       </div>
                     )}
-                    <div className={`border rounded-md p-2.5 flex items-start gap-3 ${l.incluido ? '' : 'opacity-50'}`}>
+                    <div className={`border rounded-md p-2.5 flex items-start gap-3 ${l.provisional ? 'border-orange-300 bg-orange-50/40' : ''} ${l.incluido ? '' : 'opacity-50'}`}>
                       <Checkbox checked={l.incluido} onCheckedChange={() => toggleIncluido(key)} disabled={creando} className="mt-0.5" />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
@@ -314,14 +352,20 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
                               sin tarifa
                             </Badge>
                           )}
+                          {l.provisional ? (
+                            <Badge variant="outline" className="text-[10px] gap-1 text-orange-700 border-orange-300 bg-orange-50">
+                              <AlertTriangle className="h-3 w-3" />
+                              jornada {l.jornadaEstado === 'pendiente' ? 'sin aprobar' : 'sin cerrar'}
+                            </Badge>
+                          ) : null}
                           <Badge variant="outline" className={`text-[10px] gap-1 ${info.className}`}>
                             <Icono className="h-3 w-3" />
-                            {info.label}
+                            {l.provisional && l.estadoAsistencia === 'sin_salida' ? 'sin salida marcada' : info.label}
                           </Badge>
                         </div>
                         <div className="text-xs text-muted-foreground mt-0.5 flex items-center gap-3 flex-wrap">
                           <span>
-                            {l.horas}h tarea · {l.dias}d × {l.tarifaDia ?? 0} {l.monedaTarifa} = S/ {l.subtotal.toFixed(2)}
+                            {l.provisional ? 'día completo (provisional)' : `${l.horas}h tarea`} · {l.dias}d × {l.tarifaDia ?? 0} {l.monedaTarifa} = S/ {l.subtotal.toFixed(2)}
                             {l.monto !== l.subtotal && <span className="text-teal-700 font-medium"> (editado)</span>}
                           </span>
                           {(l.horaIngreso || l.horaSalida) && (

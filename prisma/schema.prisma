@@ -4473,6 +4473,8 @@ model HojaDeGastos {
   depositos           DepositoHoja[]
   // Horas de terceros pagadas por esta hoja (tipoPropósito='honorarios_terceros')
   registrosLiquidados RegistroHoras[]             @relation("RegistroHorasLiquidacion")
+  // Días de terceros pagados por esta hoja (incluye los provisionales, con jornada sin aprobar)
+  diasTercerosPagados PagoTerceroDia[]
 
   @@index([proyectoId, estado])
   @@index([centroCostoId, estado])
@@ -4480,6 +4482,28 @@ model HojaDeGastos {
   @@index([tipoPropósito, estado])
   @@index([origenRegistroCampoId])
   @@map("hoja_de_gastos")
+}
+
+// Día de un tercero ya pagado (persona + proyecto + fecha). Existe para el pago
+// PROVISIONAL: se paga un día cuya jornada de campo aún no está aprobada (no hay
+// RegistroHoras todavía); cuando se apruebe, sus horas salen ya liquidadas con
+// esta hoja y no se vuelven a pagar. Va por persona+proyecto+fecha y no por
+// RegistroHorasCampoMiembro porque editar una tarea de la jornada borra y vuelve
+// a crear a sus miembros. Si se borra la hoja, el día vuelve a quedar por pagar.
+model PagoTerceroDia {
+  id             String       @id @default(cuid())
+  hojaDeGastosId String
+  usuarioId      String
+  proyectoId     String
+  fecha          DateTime     @db.Date
+  /** true = se pagó con la jornada sin aprobar (por asistencia). */
+  provisional    Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+  hojaDeGastos   HojaDeGastos @relation(fields: [hojaDeGastosId], references: [id], onDelete: Cascade)
+
+  @@unique([usuarioId, proyectoId, fecha])
+  @@index([hojaDeGastosId])
+  @@map("pago_tercero_dia")
 }
 
 model HojaDeGastosEvento {

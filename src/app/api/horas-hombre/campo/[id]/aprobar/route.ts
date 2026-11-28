@@ -135,6 +135,15 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     )]
     const costosHoraMap = await obtenerCostosHoraPENBatch(todosUsuarioIds)
 
+    // Días de terceros que ya se pagaron provisionalmente (con esta jornada sin
+    // aprobar): sus horas nacen liquidadas con esa hoja, para no pagarlas dos veces.
+    const diaJornada = new Date(registro.fechaTrabajo.toISOString().slice(0, 10))
+    const pagadosProvisional = await prisma.pagoTerceroDia.findMany({
+      where: { proyectoId: registro.proyectoId, fecha: diaJornada, usuarioId: { in: todosUsuarioIds } },
+      select: { usuarioId: true, hojaDeGastosId: true },
+    })
+    const hojaPagoPorUsuario = new Map(pagadosProvisional.map((p) => [p.usuarioId, p.hojaDeGastosId]))
+
     // Ejecutar transacción
     const resultado = await prisma.$transaction(async (tx) => {
       const registrosHorasCreados: string[] = []
@@ -174,6 +183,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
               origen: 'campo',
               ubicacion: registro.ubicacion,
               costoHora: costosHoraMap.get(miembro.usuarioId) || null,
+              liquidadoEnHojaId: hojaPagoPorUsuario.get(miembro.usuarioId) ?? null,
               updatedAt: new Date()
             }
           })

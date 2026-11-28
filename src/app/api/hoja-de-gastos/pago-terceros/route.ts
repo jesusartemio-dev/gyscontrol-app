@@ -4,7 +4,7 @@ import { authOptions } from '@/lib/auth'
 import { tieneRol } from '@/lib/auth/roles'
 import { prisma } from '@/lib/prisma'
 import { generarNumeroHoja } from '@/lib/utils/generarNumeroHoja'
-import { calcularGruposPagoTerceros } from '@/lib/services/pagoTerceros'
+import { calcularGruposPagoTerceros, ROLES_PAGO_PROVISIONAL } from '@/lib/services/pagoTerceros'
 
 const ROLES_PERMITIDOS = ['admin', 'gerente', 'gestor', 'coordinador', 'proyectos']
 
@@ -84,10 +84,13 @@ export async function POST(req: Request) {
     }
 
     // Fuente de verdad recalculada ahora mismo, no lo que mandó el cliente.
+    // Los días provisionales (jornada sin aprobar) solo entran para los roles
+    // que los pueden pagar; para el resto no existen y se omiten.
     const { lineas: disponibles } = await calcularGruposPagoTerceros({
       fechaDesde,
       fechaHasta,
       proyectoId: payload.proyectoId,
+      incluirProvisionales: tieneRol(session, ROLES_PAGO_PROVISIONAL),
     })
     const disponiblesPorClave = new Map(disponibles.map((d) => [`${d.usuarioId}::${d.proyectoId}::${d.fecha}`, d]))
 
@@ -165,10 +168,14 @@ export async function POST(req: Request) {
           const totalDias = Math.round(dias.reduce((s, d) => s + d.dias, 0) * 100) / 100
 
           const claveDescripcion = claveGrupo(primero.usuarioId, primero.proyectoId)
+          const fechasProvisionales = dias.filter((d) => d.provisional).map((d) => d.fecha).sort()
+          const notaProvisional = fechasProvisionales.length
+            ? ` — PROVISIONAL (jornada sin aprobar): ${fechasProvisionales.map(formatFechaCorta).join(', ')}`
+            : ''
           const descripcion =
-            payload.descripciones?.[claveDescripcion]?.trim() ||
-            `Honorarios ${primero.nombre} — ${primero.proyectoCodigo} — ${fechas.map(formatFechaCorta).join(', ')} ` +
-              `(${totalDias}d) — Adjuntar Recibo por Honorarios`
+            (payload.descripciones?.[claveDescripcion]?.trim() ||
+              `Honorarios ${primero.nombre} — ${primero.proyectoCodigo} — ${fechas.map(formatFechaCorta).join(', ')} ` +
+                `(${totalDias}d) — Adjuntar Recibo por Honorarios`) + notaProvisional
 
           await tx.gastoLinea.create({
             data: {
@@ -187,6 +194,20 @@ export async function POST(req: Request) {
           await tx.registroHoras.updateMany({
             where: { id: { in: dias.flatMap((d) => d.registroIds) } },
             data: { liquidadoEnHojaId: creada.id },
+          })
+
+          // Cada día pagado queda registrado (persona+proyecto+fecha). Para los
+          // provisionales es lo que evita pagarlos de nuevo cuando la jornada
+          // se apruebe (sus horas nacerán ya liquidadas con esta hoja).
+          await tx.pagoTerceroDia.createMany({
+            data: dias.map((d) => ({
+              hojaDeGastosId: creada.id,
+              usuarioId: d.usuarioId,
+              proyectoId: d.proyectoId,
+              fecha: new Date(d.fecha),
+              provisional: d.provisional,
+            })),
+            skipDuplicates: true,
           })
         }
 

@@ -55,22 +55,71 @@ export interface LineaPagoTercero {
   horaSalida: string | null
   /** Horas entre ingreso y salida marcados — para comparar contra `horas` (de tarea). */
   horasMarcadas: number | null
+  /**
+   * true = la jornada de campo de ese día aún NO está aprobada (sin cerrar o
+   * pendiente): no hay horas aprobadas, se paga 1 día completo por el marcaje.
+   * Al aprobarse, esas horas salen ya liquidadas (ver PagoTerceroDia).
+   */
+  provisional: boolean
+  /** Solo provisionales: estado de la jornada y su supervisor, para el aviso. */
+  jornadaEstado: string | null
+  supervisorNombre: string | null
 }
+
+/** Roles que pueden pagar días con la jornada sin aprobar. */
+export const ROLES_PAGO_PROVISIONAL = ['admin', 'gerente', 'coordinador']
 
 export interface CalcularGruposParams {
   fechaDesde: Date
   fechaHasta: Date
   proyectoId?: string
+  /** Incluir días con jornada sin aprobar (pago provisional por asistencia). */
+  incluirProvisionales?: boolean
 }
 
 function formatHoraLocal(fecha: Date): string {
   return fecha.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Lima' })
 }
 
+/** Ingreso/salida de UNA persona en una sesión de QR grupal. */
+function cruzarAsistencia(
+  jornada: { asistencias: { userId: string; tipo: string; fechaHora: Date }[] } | null,
+  usuarioId: string,
+): Pick<LineaPagoTercero, 'estadoAsistencia' | 'horaIngreso' | 'horaSalida' | 'horasMarcadas'> {
+  if (!jornada) return { estadoAsistencia: 'sin_sesion', horaIngreso: null, horaSalida: null, horasMarcadas: null }
+  const propias = jornada.asistencias.filter((a) => a.userId === usuarioId)
+  if (propias.length === 0) return { estadoAsistencia: 'sin_marcaje', horaIngreso: null, horaSalida: null, horasMarcadas: null }
+  const ingreso = propias.filter((a) => a.tipo === 'ingreso').sort((a, b) => a.fechaHora.getTime() - b.fechaHora.getTime())[0] ?? null
+  const salida = propias.filter((a) => a.tipo === 'salida').sort((a, b) => b.fechaHora.getTime() - a.fechaHora.getTime())[0] ?? null
+  return {
+    estadoAsistencia: ingreso && salida ? 'completo' : salida ? 'sin_ingreso' : 'sin_salida',
+    horaIngreso: ingreso ? formatHoraLocal(ingreso.fechaHora) : null,
+    horaSalida: salida ? formatHoraLocal(salida.fechaHora) : null,
+    horasMarcadas: ingreso && salida
+      ? Math.round(((salida.fechaHora.getTime() - ingreso.fechaHora.getTime()) / 3_600_000) * 100) / 100
+      : null,
+  }
+}
+
+/** Días ya pagados (persona::proyecto::fecha) — incluye los pagados provisionalmente. */
+export async function diasTercerosPagados(fechaDesde: Date, fechaHasta: Date): Promise<Set<string>> {
+  const pagados = await prisma.pagoTerceroDia.findMany({
+    where: {
+      fecha: { gte: new Date(fechaDesde.toISOString().slice(0, 10)), lte: new Date(fechaHasta.toISOString().slice(0, 10)) },
+    },
+    select: { usuarioId: true, proyectoId: true, fecha: true },
+  })
+  return new Set(pagados.map((p) => `${p.usuarioId}::${p.proyectoId}::${p.fecha.toISOString().slice(0, 10)}`))
+}
+
 export async function calcularGruposPagoTerceros(
   params: CalcularGruposParams,
 ): Promise<{ lineas: LineaPagoTercero[]; horasPorDia: number; tipoCambio: number }> {
-  const { fechaDesde, fechaHasta, proyectoId } = params
+  const { fechaDesde, fechaHasta, proyectoId, incluirProvisionales } = params
+
+  // Días ya pagados (también los provisionales): sus horas, si se aprobaron
+  // después, no se vuelven a pagar.
+  const pagados = await diasTercerosPagados(fechaDesde, fechaHasta)
 
   const registros = await prisma.registroHoras.findMany({
     where: {
@@ -95,10 +144,8 @@ export async function calcularGruposPagoTerceros(
       proyecto: { select: { codigo: true, nombre: true } },
       // Cadena hasta la jornada de campo y su sesión de asistencia (si la tiene).
       // OJO: una JornadaAsistencia es una sesión de QR GRUPAL — toda la
-      // cuadrilla que escanea ese día comparte la misma. Por eso `asistencias`
-      // se filtra por usuarioId aquí mismo: si no se filtra, se termina
-      // mostrando el ingreso/salida de OTRO integrante de la cuadrilla como
-      // si fuera el marcaje de la persona que se está liquidando.
+      // cuadrilla que escanea ese día comparte la misma; cruzarAsistencia()
+      // se queda solo con las marcas de la persona que se liquida.
       origenCampoMiembro: {
         select: {
           registroCampoTarea: {
@@ -106,13 +153,7 @@ export async function calcularGruposPagoTerceros(
               registroCampo: {
                 select: {
                   jornadaAsistencia: {
-                    select: {
-                      id: true,
-                      // Trae TODA la cuadrilla de esa sesión — se filtra por
-                      // usuarioId más abajo, fila por fila, porque Prisma no
-                      // permite correlacionar este `where` con la fila externa.
-                      asistencias: { select: { userId: true, tipo: true, fechaHora: true } },
-                    },
+                    select: { id: true, asistencias: { select: { userId: true, tipo: true, fechaHora: true } } },
                   },
                 },
               },
@@ -125,17 +166,15 @@ export async function calcularGruposPagoTerceros(
 
   const { horasDia, tipoCambio } = await obtenerParametros()
 
+  type Grupo = Omit<LineaPagoTercero, 'dias' | 'subtotal'> & { tarifaDiaRaw: number | null }
   // Clave = persona + proyecto + DÍA (no todo el periodo junto).
-  const grupos = new Map<
-    string,
-    Omit<LineaPagoTercero, 'dias' | 'subtotal'> & { tarifaDiaRaw: number | null }
-  >()
+  const grupos = new Map<string, Grupo>()
 
   for (const r of registros) {
     const fechaKey = r.fechaTrabajo.toISOString().slice(0, 10)
     const key = `${r.usuarioId}::${r.proyectoId}::${fechaKey}`
+    if (pagados.has(key)) continue // ya se pagó (provisionalmente) ese día
     const tarifaDia = r.user.empleado?.tarifaDia ?? null
-    const monedaTarifa = r.user.empleado?.monedaTarifa ?? 'PEN'
 
     const existente = grupos.get(key)
     if (existente) {
@@ -145,35 +184,6 @@ export async function calcularGruposPagoTerceros(
     }
 
     const jornada = r.origenCampoMiembro?.registroCampoTarea?.registroCampo?.jornadaAsistencia ?? null
-    // `jornada.asistencias` trae a TODA la cuadrilla de esa sesión de QR —
-    // aquí se queda solo con las marcas de esta persona (r.usuarioId).
-    const asistenciasPropias = jornada?.asistencias.filter((a) => a.userId === r.usuarioId) ?? []
-    let estadoAsistencia: EstadoAsistenciaDia
-    let horaIngreso: string | null = null
-    let horaSalida: string | null = null
-    let horasMarcadas: number | null = null
-
-    if (!jornada) {
-      estadoAsistencia = 'sin_sesion'
-    } else if (asistenciasPropias.length === 0) {
-      estadoAsistencia = 'sin_marcaje'
-    } else {
-      const ingresos = asistenciasPropias.filter((a) => a.tipo === 'ingreso').sort((a, b) => a.fechaHora.getTime() - b.fechaHora.getTime())
-      const salidas = asistenciasPropias.filter((a) => a.tipo === 'salida').sort((a, b) => b.fechaHora.getTime() - a.fechaHora.getTime())
-      const ingreso = ingresos[0] ?? null
-      const salida = salidas[0] ?? null
-      horaIngreso = ingreso ? formatHoraLocal(ingreso.fechaHora) : null
-      horaSalida = salida ? formatHoraLocal(salida.fechaHora) : null
-      if (ingreso && salida) {
-        estadoAsistencia = 'completo'
-        horasMarcadas = Math.round(((salida.fechaHora.getTime() - ingreso.fechaHora.getTime()) / 3_600_000) * 100) / 100
-      } else if (salida && !ingreso) {
-        estadoAsistencia = 'sin_ingreso'
-      } else {
-        estadoAsistencia = 'sin_salida'
-      }
-    }
-
     grupos.set(key, {
       usuarioId: r.usuarioId,
       nombre: r.user.name || 'Sin nombre',
@@ -184,18 +194,86 @@ export async function calcularGruposPagoTerceros(
       horas: r.horasTrabajadas,
       tarifaDia,
       tarifaDiaRaw: tarifaDia,
-      monedaTarifa,
+      monedaTarifa: r.user.empleado?.monedaTarifa ?? 'PEN',
       sinTarifa: !tarifaDia,
       registroIds: [r.id],
-      estadoAsistencia,
-      horaIngreso,
-      horaSalida,
-      horasMarcadas,
+      ...cruzarAsistencia(jornada, r.usuarioId),
+      provisional: false,
+      jornadaEstado: null,
+      supervisorNombre: null,
     })
   }
 
-  const lineas = Array.from(grupos.values()).map((g) => {
-    const dias = horasDia > 0 ? g.horas / horasDia : 0
+  // Provisionales: días con jornada de campo sin aprobar (sin cerrar o
+  // pendiente). No hay horas aprobadas: se paga 1 día completo por persona
+  // según el marcaje de asistencia, con aviso.
+  const provisionales = new Map<string, Grupo>()
+  if (incluirProvisionales) {
+    const jornadas = await prisma.registroHorasCampo.findMany({
+      where: {
+        estado: { in: ['iniciado', 'pendiente'] },
+        fechaTrabajo: { gte: fechaDesde, lte: fechaHasta },
+        ...(proyectoId ? { proyectoId } : {}),
+      },
+      select: {
+        proyectoId: true,
+        fechaTrabajo: true,
+        estado: true,
+        proyecto: { select: { codigo: true, nombre: true } },
+        supervisor: { select: { name: true } },
+        jornadaAsistencia: { select: { asistencias: { select: { userId: true, tipo: true, fechaHora: true } } } },
+        tareas: {
+          select: {
+            miembros: {
+              where: { usuario: { empleado: { tipoPersonal: 'tercero' } } },
+              select: {
+                usuarioId: true,
+                horas: true,
+                usuario: { select: { name: true, empleado: { select: { tarifaDia: true, monedaTarifa: true } } } },
+              },
+            },
+          },
+        },
+      },
+    })
+
+    for (const j of jornadas) {
+      const fechaKey = j.fechaTrabajo.toISOString().slice(0, 10)
+      for (const m of j.tareas.flatMap((t) => t.miembros)) {
+        const key = `${m.usuarioId}::${j.proyectoId}::${fechaKey}`
+        // Ya pagado, o ese día ya tiene horas aprobadas en otra jornada: no duplicar.
+        if (pagados.has(key) || grupos.has(key)) continue
+        const existente = provisionales.get(key)
+        if (existente) {
+          existente.horas += m.horas // misma persona en varias tareas de la jornada
+          continue
+        }
+        const tarifaDia = m.usuario.empleado?.tarifaDia ?? null
+        provisionales.set(key, {
+          usuarioId: m.usuarioId,
+          nombre: m.usuario.name || 'Sin nombre',
+          proyectoId: j.proyectoId,
+          proyectoCodigo: j.proyecto.codigo,
+          proyectoNombre: j.proyecto.nombre,
+          fecha: fechaKey,
+          horas: m.horas,
+          tarifaDia,
+          tarifaDiaRaw: tarifaDia,
+          monedaTarifa: m.usuario.empleado?.monedaTarifa ?? 'PEN',
+          sinTarifa: !tarifaDia,
+          registroIds: [],
+          ...cruzarAsistencia(j.jornadaAsistencia, m.usuarioId),
+          provisional: true,
+          jornadaEstado: j.estado,
+          supervisorNombre: j.supervisor?.name ?? null,
+        })
+      }
+    }
+  }
+
+  const aLinea = (g: Grupo): LineaPagoTercero => {
+    // Provisional = día completo (decisión: así se les paga a los terceros).
+    const dias = g.provisional ? 1 : horasDia > 0 ? g.horas / horasDia : 0
     const tarifaDiaPEN = g.tarifaDiaRaw
       ? (g.monedaTarifa === 'USD' ? g.tarifaDiaRaw * tipoCambio : g.tarifaDiaRaw)
       : 0
@@ -205,9 +283,12 @@ export async function calcularGruposPagoTerceros(
       dias: Math.round(dias * 100) / 100,
       subtotal: Math.round(dias * tarifaDiaPEN * 100) / 100,
     }
-  })
+  }
 
-  lineas.sort((a, b) => a.nombre.localeCompare(b.nombre) || a.fecha.localeCompare(b.fecha) || a.proyectoCodigo.localeCompare(b.proyectoCodigo))
+  const lineas = [...grupos.values(), ...provisionales.values()].map(aLinea)
+  lineas.sort((a, b) =>
+    Number(a.provisional) - Number(b.provisional) ||
+    a.nombre.localeCompare(b.nombre) || a.fecha.localeCompare(b.fecha) || a.proyectoCodigo.localeCompare(b.proyectoCodigo))
 
   return { lineas, horasPorDia: horasDia, tipoCambio }
 }
