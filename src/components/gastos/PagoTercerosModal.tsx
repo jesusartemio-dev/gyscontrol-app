@@ -34,6 +34,8 @@ interface PagoTercerosModalProps {
 
 interface LineaEditable extends LineaPagoTercero {
   incluido: boolean
+  /** Cómo venía marcado al calcular: se restaura al volver a marcar a la persona. */
+  incluidoPorDefecto: boolean
   monto: number
 }
 
@@ -111,11 +113,10 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
       }
       // Provisionales (jornada sin aprobar): marcados solo si tienen ingreso y
       // salida; si falta algún marcaje, sin marcar para que se decida a mano.
-      const editables = data.map((l) => ({
-        ...l,
-        incluido: !l.provisional || (l.estadoAsistencia === 'completo' && !l.mismoDiaEn),
-        monto: l.subtotal,
-      }))
+      const editables = data.map((l) => {
+        const incluido = !l.provisional || (l.estadoAsistencia === 'completo' && !l.mismoDiaEn)
+        return { ...l, incluido, incluidoPorDefecto: incluido, monto: l.subtotal }
+      })
       setLineas(editables)
       // Prellenar la descripción sugerida por cada grupo persona+proyecto.
       const porGrupo = new Map<string, LineaEditable[]>()
@@ -147,19 +148,39 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
   // "14, 21, 22, 24 jul" pasa a "14 jul" en cuanto desmarcas el resto. En
   // cuanto la edita a mano (actualizarDescripcion), se congela: no se vuelve
   // a pisar aunque siga marcando/desmarcando días de ese grupo.
+  const refrescarDescripciones = (next: LineaEditable[], grupoKeys: Set<string>) => {
+    const cambios: Record<string, string> = {}
+    for (const grupoKey of grupoKeys) {
+      if (descripcionesTocadas.has(grupoKey)) continue
+      const diasIncluidos = next.filter((l) => claveGrupo(l) === grupoKey && l.incluido)
+      if (diasIncluidos.length > 0) cambios[grupoKey] = descripcionSugerida(diasIncluidos)
+    }
+    if (Object.keys(cambios).length > 0) setDescripciones((prevDesc) => ({ ...prevDesc, ...cambios }))
+  }
+
   const toggleIncluido = (key: string) => {
     setLineas((prev) => {
       const next = prev.map((l) => (claveLinea(l) === key ? { ...l, incluido: !l.incluido } : l))
       const linea = next.find((l) => claveLinea(l) === key)
-      if (linea) {
-        const grupoKey = claveGrupo(linea)
-        if (!descripcionesTocadas.has(grupoKey)) {
-          const diasIncluidos = next.filter((l) => claveGrupo(l) === grupoKey && l.incluido)
-          if (diasIncluidos.length > 0) {
-            setDescripciones((prevDesc) => ({ ...prevDesc, [grupoKey]: descripcionSugerida(diasIncluidos) }))
-          }
-        }
-      }
+      if (linea) refrescarDescripciones(next, new Set([claveGrupo(linea)]))
+      return next
+    })
+  }
+
+  // Marca/desmarca a una persona entera (todos sus días y proyectos). Al volver
+  // a marcarla se restaura lo que venía marcado por defecto, no todo: los días
+  // sin marcaje o duplicados siguen sin marcar.
+  const togglePersona = (usuarioId: string) => {
+    setLineas((prev) => {
+      const suyas = prev.filter((l) => l.usuarioId === usuarioId)
+      const algunoIncluido = suyas.some((l) => l.incluido)
+      const hayDefecto = suyas.some((l) => l.incluidoPorDefecto)
+      const next = prev.map((l) =>
+        l.usuarioId !== usuarioId
+          ? l
+          : { ...l, incluido: algunoIncluido ? false : hayDefecto ? l.incluidoPorDefecto : true }
+      )
+      refrescarDescripciones(next, new Set(suyas.map(claveGrupo)))
       return next
     })
   }
@@ -246,10 +267,24 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
       const grupoKey = claveGrupo(l)
       const esNuevoGrupo = grupoKey !== anteriorGrupo
       anteriorGrupo = grupoKey
+      const anterior = lineas[i - 1]
+      const esPrimeroDeUsuario = !anterior || anterior.usuarioId !== l.usuarioId
       const siguiente = lineas[i + 1]
       const esUltimoDeUsuario = !siguiente || siguiente.usuarioId !== l.usuarioId
-      return { linea: l, esNuevoGrupo, esUltimoDeUsuario, grupoKey }
+      return { linea: l, esNuevoGrupo, esPrimeroDeUsuario, esUltimoDeUsuario, grupoKey }
     })
+  }, [lineas])
+
+  // Días marcados / total por persona, para el check de la persona entera.
+  const diasPorUsuario = useMemo(() => {
+    const map = new Map<string, { incluidos: number; total: number }>()
+    for (const l of lineas) {
+      const d = map.get(l.usuarioId) ?? { incluidos: 0, total: 0 }
+      d.total++
+      if (l.incluido) d.incluidos++
+      map.set(l.usuarioId, d)
+    }
+    return map
   }, [lineas])
 
   return (
@@ -320,16 +355,35 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
               </div>
             )}
             <div className="space-y-2">
-              {conCabeceras.map(({ linea: l, esNuevoGrupo, esUltimoDeUsuario, grupoKey }) => {
+              {conCabeceras.map(({ linea: l, esNuevoGrupo, esPrimeroDeUsuario, esUltimoDeUsuario, grupoKey }) => {
                 const key = claveLinea(l)
                 const info = ASISTENCIA_INFO[l.estadoAsistencia]
                 const Icono = info.icon
+                const persona = diasPorUsuario.get(l.usuarioId) ?? { incluidos: 0, total: 0 }
+                const personaFuera = persona.incluidos === 0
+                const cabeceraPersona = esPrimeroDeUsuario && (
+                  <div className={`mt-4 flex items-center gap-2.5 rounded-md border px-2.5 py-2 ${personaFuera ? 'bg-muted/40' : 'bg-teal-50/60 border-teal-200'}`}>
+                    <Checkbox
+                      checked={personaFuera ? false : persona.incluidos === persona.total ? true : 'indeterminate'}
+                      onCheckedChange={() => togglePersona(l.usuarioId)}
+                      disabled={creando}
+                      aria-label={`Pagar a ${l.nombre}`}
+                    />
+                    <span className={`text-sm font-semibold ${personaFuera ? 'text-muted-foreground line-through' : ''}`}>{l.nombre}</span>
+                    <span className="ml-auto text-xs text-muted-foreground">
+                      {personaFuera ? 'no se paga ahora' : `${persona.incluidos} de ${persona.total} día${persona.total !== 1 ? 's' : ''}`}
+                    </span>
+                  </div>
+                )
+                // Persona desmarcada entera: solo su cabecera, sin días ni descripción.
+                if (personaFuera) return esPrimeroDeUsuario ? <div key={key}>{cabeceraPersona}</div> : null
                 return (
                   <div key={key}>
+                    {cabeceraPersona}
                     {esNuevoGrupo && (
-                      <div className="mt-3 mb-1.5 space-y-1">
+                      <div className="mt-2 mb-1.5 space-y-1 pl-1">
                         <div className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
-                          {l.nombre}
+                          Proyecto
                           <Badge variant="outline" className="text-[10px]">{l.proyectoCodigo}</Badge>
                         </div>
                         <Textarea
