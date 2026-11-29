@@ -1,6 +1,9 @@
 // ===================================================
 // Liquidación de personal tercero (personal eventual, pago por día)
 //
+// Días de oficina (marcaje en una sede tipo oficina, sin jornada) se pagan
+// aparte por ese marcaje: ver "Días de oficina" más abajo.
+//
 // Toma las horas ya APROBADAS de campo de gente con Empleado.tipoPersonal
 // = 'tercero' en un rango de fechas, las agrupa por persona+proyecto+DÍA (no
 // por todo el periodo junto), y calcula lo que corresponde pagar según su
@@ -70,6 +73,19 @@ export interface LineaPagoTercero {
    * la misma fecha. Sale sin marcar, con aviso. Valor = código de ese proyecto.
    */
   mismoDiaEn: string | null
+  /**
+   * campo = sale de una jornada de campo; oficina = marcó en una sede de tipo
+   * oficina (sin jornada): se paga 1 día por ese marcaje, cargado al proyecto
+   * donde puso sus horas de timesheet ese día (que nunca se aprueban).
+   */
+  tipoDia: 'campo' | 'oficina'
+}
+
+/** Marcó en oficina pero no cargó horas ese día: no se sabe a qué proyecto cargarlo. */
+export interface DiaOficinaSinHoras {
+  usuarioId: string
+  nombre: string
+  fecha: string
 }
 
 /** Roles que pueden pagar días con la jornada sin aprobar. */
@@ -85,6 +101,11 @@ export interface CalcularGruposParams {
 
 function formatHoraLocal(fecha: Date): string {
   return fecha.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Lima' })
+}
+
+/** YYYY-MM-DD del día en Lima (UTC-5) de un marcaje. */
+function diaLima(fecha: Date): string {
+  return new Date(fecha.getTime() - 5 * 3_600_000).toISOString().slice(0, 10)
 }
 
 /** Ingreso/salida de UNA persona en una sesión de QR grupal. */
@@ -120,7 +141,7 @@ export async function diasTercerosPagados(fechaDesde: Date, fechaHasta: Date): P
 
 export async function calcularGruposPagoTerceros(
   params: CalcularGruposParams,
-): Promise<{ lineas: LineaPagoTercero[]; horasPorDia: number; tipoCambio: number }> {
+): Promise<{ lineas: LineaPagoTercero[]; horasPorDia: number; tipoCambio: number; oficinaSinHoras: DiaOficinaSinHoras[] }> {
   const { fechaDesde, fechaHasta, proyectoId, incluirProvisionales } = params
 
   // Días ya pagados (también los provisionales): sus horas, si se aprobaron
@@ -172,7 +193,35 @@ export async function calcularGruposPagoTerceros(
 
   const { horasDia, tipoCambio } = await obtenerParametros()
 
-  type Grupo = Omit<LineaPagoTercero, 'dias' | 'subtotal'> & { tarifaDiaRaw: number | null }
+  // Marcajes de terceros en sedes de oficina (sin sesión de campo), por
+  // persona::día. Sirven para cruzar las horas de oficina y para pagar los
+  // días de oficina por marcación.
+  const marcasOficina = await prisma.asistencia.findMany({
+    where: {
+      fechaHora: { gte: new Date(fechaDesde.getTime() + 5 * 3_600_000), lte: new Date(fechaHasta.getTime() + 5 * 3_600_000) },
+      jornadaAsistenciaId: null,
+      ubicacion: { tipo: 'oficina' },
+      user: { empleado: { tipoPersonal: 'tercero' } },
+    },
+    select: {
+      userId: true,
+      tipo: true,
+      fechaHora: true,
+      user: { select: { name: true, empleado: { select: { tarifaDia: true, monedaTarifa: true } } } },
+    },
+  })
+  const oficinaPorDia = new Map<string, typeof marcasOficina>()
+  for (const a of marcasOficina) {
+    const k = `${a.userId}::${diaLima(a.fechaHora)}`
+    if (!oficinaPorDia.has(k)) oficinaPorDia.set(k, [])
+    oficinaPorDia.get(k)!.push(a)
+  }
+  const sesionOficina = (usuarioId: string, fecha: string) => {
+    const asistencias = oficinaPorDia.get(`${usuarioId}::${fecha}`)
+    return asistencias ? { asistencias } : null
+  }
+
+  type Grupo = Omit<LineaPagoTercero, 'dias' | 'subtotal'> & { tarifaDiaRaw: number | null; diaCompleto: boolean }
   // Clave = persona + proyecto + DÍA (no todo el periodo junto).
   const grupos = new Map<string, Grupo>()
 
@@ -189,8 +238,14 @@ export async function calcularGruposPagoTerceros(
       continue
     }
 
-    const jornada = r.origenCampoMiembro?.registroCampoTarea?.registroCampo?.jornadaAsistencia ?? null
+    // Horas de oficina (sin jornada de campo): se cruzan con el marcaje de oficina.
+    const esOficina = !r.origenCampoMiembro
+    const jornada = esOficina
+      ? sesionOficina(r.usuarioId, fechaKey)
+      : r.origenCampoMiembro?.registroCampoTarea?.registroCampo?.jornadaAsistencia ?? null
     grupos.set(key, {
+      tipoDia: esOficina ? 'oficina' : 'campo',
+      diaCompleto: false,
       usuarioId: r.usuarioId,
       nombre: r.user.name || 'Sin nombre',
       proyectoId: r.proyectoId,
@@ -257,6 +312,8 @@ export async function calcularGruposPagoTerceros(
         }
         const tarifaDia = m.usuario.empleado?.tarifaDia ?? null
         provisionales.set(key, {
+          tipoDia: 'campo',
+          diaCompleto: true,
           usuarioId: m.usuarioId,
           nombre: m.usuario.name || 'Sin nombre',
           proyectoId: j.proyectoId,
@@ -276,6 +333,78 @@ export async function calcularGruposPagoTerceros(
           mismoDiaEn: null,
         })
       }
+    }
+  }
+
+  // Días de oficina: marcó en una sede de oficina y ese día no tiene nada de
+  // campo (ni pagado, ni aprobado, ni jornada abierta). Se paga 1 día por el
+  // marcaje, cargado al proyecto donde cargó más horas de timesheet ese día;
+  // esas horas quedan liquidadas con la hoja. Sin horas cargadas no hay a qué
+  // proyecto cargarlo: se avisa para que se agregue como día manual.
+  const oficina = new Map<string, Grupo>()
+  const oficinaSinHoras: DiaOficinaSinHoras[] = []
+  if (oficinaPorDia.size > 0) {
+    const ocupado = new Set<string>()
+    for (const k of pagados) {
+      const [u, , f] = k.split('::')
+      ocupado.add(`${u}::${f}`)
+    }
+    for (const g of [...grupos.values(), ...provisionales.values()]) ocupado.add(`${g.usuarioId}::${g.fecha}`)
+
+    const horasOficina = await prisma.registroHoras.findMany({
+      where: {
+        usuarioId: { in: [...new Set(marcasOficina.map((a) => a.userId))] },
+        origen: 'oficina',
+        aprobado: false, // las aprobadas ya entraron arriba como horas
+        liquidadoEnHojaId: null,
+        fechaTrabajo: { gte: fechaDesde, lte: fechaHasta },
+      },
+      select: { id: true, usuarioId: true, proyectoId: true, fechaTrabajo: true, horasTrabajadas: true, proyecto: { select: { codigo: true, nombre: true } } },
+    })
+    const horasPorDia = new Map<string, typeof horasOficina>()
+    for (const h of horasOficina) {
+      const k = `${h.usuarioId}::${h.fechaTrabajo.toISOString().slice(0, 10)}`
+      if (!horasPorDia.has(k)) horasPorDia.set(k, [])
+      horasPorDia.get(k)!.push(h)
+    }
+
+    for (const [k, marcas] of oficinaPorDia) {
+      if (ocupado.has(k)) continue
+      const [usuarioId, fecha] = k.split('::')
+      const nombre = marcas[0].user.name || 'Sin nombre'
+      const horas = horasPorDia.get(k) ?? []
+      if (horas.length === 0) {
+        oficinaSinHoras.push({ usuarioId, nombre, fecha })
+        continue
+      }
+      const porProyecto = new Map<string, number>()
+      for (const h of horas) porProyecto.set(h.proyectoId, (porProyecto.get(h.proyectoId) ?? 0) + h.horasTrabajadas)
+      const [principalId] = [...porProyecto.entries()].sort((a, b) => b[1] - a[1])[0]
+      if (proyectoId && principalId !== proyectoId) continue
+      const principal = horas.find((h) => h.proyectoId === principalId)!
+      const tarifaDia = marcas[0].user.empleado?.tarifaDia ?? null
+      oficina.set(`${usuarioId}::${principalId}::${fecha}`, {
+        tipoDia: 'oficina',
+        diaCompleto: true,
+        usuarioId,
+        nombre,
+        proyectoId: principalId,
+        proyectoCodigo: principal.proyecto.codigo,
+        proyectoNombre: principal.proyecto.nombre,
+        fecha,
+        horas: Math.round(horas.reduce((s, h) => s + h.horasTrabajadas, 0) * 100) / 100,
+        tarifaDia,
+        tarifaDiaRaw: tarifaDia,
+        monedaTarifa: marcas[0].user.empleado?.monedaTarifa ?? 'PEN',
+        sinTarifa: !tarifaDia,
+        // Todas las horas de oficina del día (de cualquier proyecto): se pagan con este día.
+        registroIds: horas.map((h) => h.id),
+        ...cruzarAsistencia({ asistencias: marcas }, usuarioId),
+        provisional: false,
+        jornadaEstado: null,
+        supervisorNombre: null,
+        mismoDiaEn: null,
+      })
     }
   }
 
@@ -303,12 +432,12 @@ export async function calcularGruposPagoTerceros(
   }
 
   const aLinea = (g: Grupo): LineaPagoTercero => {
-    // Provisional = día completo (decisión: así se les paga a los terceros).
-    const dias = g.provisional ? 1 : horasDia > 0 ? g.horas / horasDia : 0
+    // Provisional y oficina = día completo (decisión: así se les paga a los terceros).
+    const dias = g.diaCompleto ? 1 : horasDia > 0 ? g.horas / horasDia : 0
     const tarifaDiaPEN = g.tarifaDiaRaw
       ? (g.monedaTarifa === 'USD' ? g.tarifaDiaRaw * tipoCambio : g.tarifaDiaRaw)
       : 0
-    const { tarifaDiaRaw, ...resto } = g
+    const { tarifaDiaRaw, diaCompleto, ...resto } = g
     return {
       ...resto,
       dias: Math.round(dias * 100) / 100,
@@ -316,13 +445,14 @@ export async function calcularGruposPagoTerceros(
     }
   }
 
-  const lineas = [...grupos.values(), ...provisionales.values()].map(aLinea)
+  const lineas = [...grupos.values(), ...provisionales.values(), ...oficina.values()].map(aLinea)
   // Por persona primero: el modal arma un bloque por persona (todos sus días
   // seguidos), con su check para marcarla o desmarcarla entera.
   lineas.sort((a, b) =>
     a.nombre.localeCompare(b.nombre) || a.proyectoCodigo.localeCompare(b.proyectoCodigo) || a.fecha.localeCompare(b.fecha))
 
-  return { lineas, horasPorDia: horasDia, tipoCambio }
+  oficinaSinHoras.sort((a, b) => a.nombre.localeCompare(b.nombre) || a.fecha.localeCompare(b.fecha))
+  return { lineas, horasPorDia: horasDia, tipoCambio, oficinaSinHoras }
 }
 
 export interface TerceroActivo {

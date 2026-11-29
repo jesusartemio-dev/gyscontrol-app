@@ -209,6 +209,8 @@ export interface LineaPagoTercero {
   supervisorNombre: string | null
   /** La persona ya cobra ese mismo día en este otro proyecto: sale sin marcar. */
   mismoDiaEn: string | null
+  /** campo = jornada de campo; oficina = 1 día por marcaje en sede de oficina. */
+  tipoDia: 'campo' | 'oficina'
 }
 
 export interface PreviewPagoTercerosResult {
@@ -219,6 +221,8 @@ export interface PreviewPagoTercerosResult {
   puedeProvisional?: boolean
   /** Terceros activos, para agregar días manuales (vacío si no tiene el rol). */
   terceros?: TerceroActivo[]
+  /** Marcó en oficina sin cargar horas ese día: no hay proyecto, va como día manual. */
+  oficinaSinHoras?: Array<{ usuarioId: string; nombre: string; fecha: string }>
 }
 
 export interface TerceroActivo {

@@ -251,10 +251,14 @@ export async function POST(req: Request) {
           const notaProvisional = fechasProvisionales.length
             ? ` — PROVISIONAL (jornada sin aprobar): ${fechasProvisionales.map(formatFechaCorta).join(', ')}`
             : ''
+          const fechasOficina = dias.filter((d) => d.tipoDia === 'oficina').map((d) => d.fecha).sort()
+          const notaOficina = fechasOficina.length
+            ? ` — OFICINA (por marcación): ${fechasOficina.map(formatFechaCorta).join(', ')}`
+            : ''
           const descripcion =
             (payload.descripciones?.[claveDescripcion]?.trim() ||
               `Honorarios ${primero.nombre} — ${primero.proyectoCodigo} — ${fechas.map(formatFechaCorta).join(', ')} ` +
-                `(${totalDias}d) — Adjuntar Recibo por Honorarios`) + notaProvisional
+                `(${totalDias}d) — Adjuntar Recibo por Honorarios`) + notaProvisional + notaOficina
 
           await tx.gastoLinea.create({
             data: {

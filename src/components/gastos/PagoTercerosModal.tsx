@@ -18,7 +18,7 @@ import {
 import { Checkbox } from '@/components/ui/checkbox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import SelectorAsignacion, { type AsignacionValue } from '@/components/shared/SelectorAsignacion'
-import { Loader2, Users, DollarSign, AlertTriangle, ShieldAlert, QrCode, Clock, CheckCircle2, ArrowRight, Plus, X, PenLine } from 'lucide-react'
+import { Loader2, Users, DollarSign, AlertTriangle, ShieldAlert, QrCode, Clock, CheckCircle2, ArrowRight, Plus, X, PenLine, Building2 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   previsualizarPagoTerceros,
@@ -119,6 +119,7 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
   const [terceros, setTerceros] = useState<TerceroActivo[]>([])
   const [manuales, setManuales] = useState<DiaManual[]>([])
   const [formManual, setFormManual] = useState<FormManual | null>(null)
+  const [oficinaSinHoras, setOficinaSinHoras] = useState<Array<{ usuarioId: string; nombre: string; fecha: string }>>([])
   const puedeManual = terceros.length > 0
 
   const abrirFormManual = (usuarioId: string | null) => {
@@ -178,7 +179,9 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
     }
     try {
       setLoadingPreview(true)
-      const { lineas: data, terceros: tercerosActivos = [] } = await previsualizarPagoTerceros({ fechaDesde: desde, fechaHasta: hasta })
+      const { lineas: data, terceros: tercerosActivos = [], oficinaSinHoras: sinHoras = [] } =
+        await previsualizarPagoTerceros({ fechaDesde: desde, fechaHasta: hasta })
+      setOficinaSinHoras(sinHoras)
       // Sin días de jornada igual se puede seguir si se pueden agregar días manuales.
       if (data.length === 0 && tercerosActivos.length === 0) {
         toast.info('No hay días de terceros por pagar en ese rango')
@@ -190,7 +193,10 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
       // Provisionales (jornada sin aprobar): marcados solo si tienen ingreso y
       // salida; si falta algún marcaje, sin marcar para que se decida a mano.
       const editables = data.map((l) => {
-        const incluido = !l.provisional || (l.estadoAsistencia === 'completo' && !l.mismoDiaEn)
+        // Provisionales y días de oficina se pagan por el marcaje: marcados solo
+        // si tienen ingreso y salida.
+        const porMarcaje = l.provisional || l.tipoDia === 'oficina'
+        const incluido = !porMarcaje || (l.estadoAsistencia === 'completo' && !l.mismoDiaEn)
         return { ...l, incluido, incluidoPorDefecto: incluido, monto: l.subtotal }
       })
       setLineas(editables)
@@ -312,6 +318,7 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
       setHojasCreadas([])
       setManuales([])
       setFormManual(null)
+      setOficinaSinHoras([])
     }
   }
 
@@ -319,7 +326,7 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
     lineas.filter((l) => l.incluido).reduce((sum, l) => sum + (Number(l.monto) || 0), 0) +
     manuales.reduce((sum, m) => sum + m.monto, 0)
   const personasSinTarifa = new Set(lineas.filter((l) => l.sinTarifa).map((l) => l.usuarioId)).size
-  const diasConProblema = lineas.filter((l) => !l.provisional && l.estadoAsistencia !== 'completo').length
+  const diasConProblema = lineas.filter((l) => !l.provisional && l.tipoDia !== 'oficina' && l.estadoAsistencia !== 'completo').length
   // Pago provisional: días cuya jornada de campo aún no está aprobada.
   const provisionalesIncluidos = lineas.filter((l) => l.provisional && l.incluido)
   const jornadasPorCerrar = useMemo(() => {
@@ -565,6 +572,20 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
                 </ul>
               </div>
             )}
+            {oficinaSinHoras.length > 0 && (
+              <div className="space-y-1 rounded-md border border-sky-300 bg-sky-50 px-3 py-2 text-xs text-sky-800">
+                <p className="flex items-center gap-1.5 font-medium">
+                  <Building2 className="h-3.5 w-3.5 shrink-0" />
+                  Marcaron en oficina pero no cargaron horas ese día — no se sabe a qué proyecto cargarlo:
+                </p>
+                <ul className="list-disc pl-5">
+                  {oficinaSinHoras.map((d) => (
+                    <li key={`${d.usuarioId}${d.fecha}`}><strong>{d.nombre}</strong>: {formatFechaCompacta(d.fecha)}</li>
+                  ))}
+                </ul>
+                <p>Agrégalos como día manual (eligiendo proyecto o centro de costo) o pide que carguen sus horas.</p>
+              </div>
+            )}
             {diasConProblema > 0 && (
               <div className="flex items-center gap-2 text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-md px-3 py-2">
                 <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
@@ -640,6 +661,12 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
                               jornada {l.jornadaEstado === 'pendiente' ? 'sin aprobar' : 'sin cerrar'}
                             </Badge>
                           ) : null}
+                          {l.tipoDia === 'oficina' && (
+                            <Badge variant="outline" className="text-[10px] gap-1 text-sky-700 border-sky-300 bg-sky-50">
+                              <Building2 className="h-3 w-3" />
+                              oficina
+                            </Badge>
+                          )}
                           {l.mismoDiaEn && (
                             <Badge variant="outline" className="text-[10px] gap-1 text-red-700 border-red-300 bg-red-50">
                               <ShieldAlert className="h-3 w-3" />
@@ -653,7 +680,11 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
                         </div>
                         <div className="text-xs text-muted-foreground mt-0.5 flex items-center gap-3 flex-wrap">
                           <span>
-                            {l.provisional ? 'día completo (provisional)' : `${l.horas}h tarea`} · {l.dias}d × {l.tarifaDia ?? 0} {l.monedaTarifa} = S/ {l.subtotal.toFixed(2)}
+                            {l.provisional
+                              ? 'día completo (provisional)'
+                              : l.tipoDia === 'oficina'
+                                ? `día de oficina por marcación (${l.horas}h en timesheet)`
+                                : `${l.horas}h tarea`} ·{l.dias}d × {l.tarifaDia ?? 0} {l.monedaTarifa} = S/ {l.subtotal.toFixed(2)}
                             {l.monto !== l.subtotal && <span className="text-teal-700 font-medium"> (editado)</span>}
                           </span>
                           {(l.horaIngreso || l.horaSalida) && (
