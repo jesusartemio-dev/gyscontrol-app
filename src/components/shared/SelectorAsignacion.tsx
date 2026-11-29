@@ -19,7 +19,8 @@ export interface AsignacionValue {
 
 interface SelectorAsignacionProps {
   value: AsignacionValue
-  onChange: (value: AsignacionValue) => void
+  /** `etiqueta`: código del proyecto o nombre del centro, para mostrarlo sin volver a buscarlo. */
+  onChange: (value: AsignacionValue, etiqueta?: string) => void
   disabled?: boolean
   placeholder?: string
 }
@@ -55,10 +56,11 @@ export default function SelectorAsignacion({
       : ''
 
   const handleChange = (val: string) => {
+    const id = val.slice(2)
     if (val.startsWith('p:')) {
-      onChange({ proyectoId: val.slice(2), centroCostoId: null })
+      onChange({ proyectoId: id, centroCostoId: null }, proyectos.find(p => p.id === id)?.codigo)
     } else if (val.startsWith('c:')) {
-      onChange({ proyectoId: null, centroCostoId: val.slice(2) })
+      onChange({ proyectoId: null, centroCostoId: id }, centros.find(c => c.id === id)?.nombre)
     }
   }
 

@@ -16,7 +16,9 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Loader2, Users, DollarSign, AlertTriangle, ShieldAlert, QrCode, Clock, CheckCircle2, ArrowRight } from 'lucide-react'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import SelectorAsignacion, { type AsignacionValue } from '@/components/shared/SelectorAsignacion'
+import { Loader2, Users, DollarSign, AlertTriangle, ShieldAlert, QrCode, Clock, CheckCircle2, ArrowRight, Plus, X, PenLine } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   previsualizarPagoTerceros,
@@ -24,6 +26,8 @@ import {
   type LineaPagoTercero,
   type EstadoAsistenciaDia,
   type HojaCreadaPagoTercero,
+  type TerceroActivo,
+  type DiaManualPagoTercero,
 } from '@/lib/services/hojaDeGastos'
 
 interface PagoTercerosModalProps {
@@ -42,6 +46,24 @@ interface LineaEditable extends LineaPagoTercero {
 const claveLinea = (l: Pick<LineaPagoTercero, 'usuarioId' | 'proyectoId' | 'fecha'>) =>
   `${l.usuarioId}::${l.proyectoId}::${l.fecha}`
 const claveGrupo = (l: Pick<LineaPagoTercero, 'usuarioId' | 'proyectoId'>) => `${l.usuarioId}::${l.proyectoId}`
+
+/** Día agregado a mano (capacitación…), con lo necesario para mostrarlo. */
+interface DiaManual extends DiaManualPagoTercero {
+  id: string
+  nombre: string
+  destino: string
+}
+
+interface FormManual {
+  /** null = hay que elegir a la persona (botón de abajo, "otra persona"). */
+  usuarioFijo: string | null
+  usuarioId: string
+  fecha: string
+  asignacion: AsignacionValue
+  destino: string
+  monto: string
+  motivo: string
+}
 
 // Cómo se ve cada estado de asistencia frente a las horas de tarea: el marcaje
 // (QR) es una fuente independiente de la persona que carga horas de tarea, y
@@ -94,6 +116,56 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
   const [descripcionesTocadas, setDescripcionesTocadas] = useState<Set<string>>(new Set())
   const [creando, setCreando] = useState(false)
   const [hojasCreadas, setHojasCreadas] = useState<HojaCreadaPagoTercero[]>([])
+  const [terceros, setTerceros] = useState<TerceroActivo[]>([])
+  const [manuales, setManuales] = useState<DiaManual[]>([])
+  const [formManual, setFormManual] = useState<FormManual | null>(null)
+  const puedeManual = terceros.length > 0
+
+  const abrirFormManual = (usuarioId: string | null) => {
+    const t = usuarioId ? terceros.find((x) => x.usuarioId === usuarioId) : undefined
+    setFormManual({
+      usuarioFijo: usuarioId,
+      usuarioId: usuarioId ?? '',
+      fecha: hasta,
+      asignacion: { proyectoId: null, centroCostoId: null },
+      destino: '',
+      monto: t?.tarifaDiaPEN ? String(t.tarifaDiaPEN) : '',
+      motivo: '',
+    })
+  }
+
+  const agregarManual = () => {
+    if (!formManual) return
+    const f = formManual
+    const t = terceros.find((x) => x.usuarioId === f.usuarioId)
+    const monto = Number(f.monto)
+    if (!t) return toast.error('Elige a la persona')
+    if (!f.fecha) return toast.error('Pon la fecha')
+    if (!f.asignacion.proyectoId && !f.asignacion.centroCostoId) return toast.error('Elige a qué se carga (proyecto o centro de costo)')
+    if (!Number.isFinite(monto) || monto <= 0) return toast.error('El monto debe ser mayor a 0')
+    if (!f.motivo.trim()) return toast.error('Escribe el motivo (ej. Capacitación SCTR)')
+    if (f.asignacion.proyectoId) {
+      const choca =
+        lineas.some((l) => l.incluido && l.usuarioId === t.usuarioId && l.proyectoId === f.asignacion.proyectoId && l.fecha === f.fecha) ||
+        manuales.some((m) => m.usuarioId === t.usuarioId && m.proyectoId === f.asignacion.proyectoId && m.fecha === f.fecha)
+      if (choca) return toast.error('Ese día ya se le paga en ese proyecto en esta liquidación')
+    }
+    setManuales((prev) => [
+      ...prev,
+      {
+        id: `${Date.now()}-${prev.length}`,
+        usuarioId: t.usuarioId,
+        nombre: t.nombre,
+        fecha: f.fecha,
+        proyectoId: f.asignacion.proyectoId,
+        centroCostoId: f.asignacion.centroCostoId,
+        destino: f.destino || 'Sin nombre',
+        monto,
+        motivo: f.motivo.trim(),
+      },
+    ])
+    setFormManual(null)
+  }
 
   const abrirPreview = async () => {
     if (!desde || !hasta) {
@@ -106,11 +178,15 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
     }
     try {
       setLoadingPreview(true)
-      const { lineas: data } = await previsualizarPagoTerceros({ fechaDesde: desde, fechaHasta: hasta })
-      if (data.length === 0) {
+      const { lineas: data, terceros: tercerosActivos = [] } = await previsualizarPagoTerceros({ fechaDesde: desde, fechaHasta: hasta })
+      // Sin días de jornada igual se puede seguir si se pueden agregar días manuales.
+      if (data.length === 0 && tercerosActivos.length === 0) {
         toast.info('No hay días de terceros por pagar en ese rango')
         return
       }
+      setTerceros(tercerosActivos)
+      setManuales([])
+      setFormManual(null)
       // Provisionales (jornada sin aprobar): marcados solo si tienen ingreso y
       // salida; si falta algún marcaje, sin marcar para que se decida a mano.
       const editables = data.map((l) => {
@@ -192,8 +268,12 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
 
   const submit = async () => {
     const seleccionadas = lineas.filter((l) => l.incluido)
-    if (seleccionadas.length === 0) {
+    if (seleccionadas.length === 0 && manuales.length === 0) {
       toast.error('Selecciona al menos un día')
+      return
+    }
+    if (formManual) {
+      toast.error('Termina de agregar el día manual (o cancélalo) antes de enviar')
       return
     }
     try {
@@ -202,6 +282,9 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
         fechaDesde: desde,
         fechaHasta: hasta,
         dias: seleccionadas.map((l) => ({ usuarioId: l.usuarioId, proyectoId: l.proyectoId, fecha: l.fecha, monto: l.monto })),
+        manuales: manuales.map(({ usuarioId, fecha, proyectoId, centroCostoId, monto, motivo }) => ({
+          usuarioId, fecha, proyectoId, centroCostoId, monto, motivo,
+        })),
         descripciones,
       })
       if (resultado.omitidas.length > 0) {
@@ -227,10 +310,14 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
       setDescripciones({})
       setDescripcionesTocadas(new Set())
       setHojasCreadas([])
+      setManuales([])
+      setFormManual(null)
     }
   }
 
-  const totalGeneral = lineas.filter((l) => l.incluido).reduce((sum, l) => sum + (Number(l.monto) || 0), 0)
+  const totalGeneral =
+    lineas.filter((l) => l.incluido).reduce((sum, l) => sum + (Number(l.monto) || 0), 0) +
+    manuales.reduce((sum, m) => sum + m.monto, 0)
   const personasSinTarifa = new Set(lineas.filter((l) => l.sinTarifa).map((l) => l.usuarioId)).size
   const diasConProblema = lineas.filter((l) => !l.provisional && l.estadoAsistencia !== 'completo').length
   // Pago provisional: días cuya jornada de campo aún no está aprobada.
@@ -254,8 +341,137 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
       if (!l.incluido) continue
       map.set(l.usuarioId, (map.get(l.usuarioId) ?? 0) + (Number(l.monto) || 0))
     }
+    for (const m of manuales) map.set(m.usuarioId, (map.get(m.usuarioId) ?? 0) + m.monto)
     return map
-  }, [lineas])
+  }, [lineas, manuales])
+
+  // Personas que solo tienen días manuales (no salen en las jornadas del periodo).
+  const usuariosConLineas = useMemo(() => new Set(lineas.map((l) => l.usuarioId)), [lineas])
+  const manualesSueltos = useMemo(() => {
+    const m = new Map<string, DiaManual[]>()
+    for (const d of manuales) {
+      if (usuariosConLineas.has(d.usuarioId)) continue
+      if (!m.has(d.usuarioId)) m.set(d.usuarioId, [])
+      m.get(d.usuarioId)!.push(d)
+    }
+    return [...m.entries()]
+  }, [manuales, usuariosConLineas])
+
+  const formManualDe = (usuarioFijo: string | null) =>
+    formManual && formManual.usuarioFijo === usuarioFijo ? formManual : null
+
+  // Cierre del bloque de una persona: sus días manuales y su subtotal.
+  const pieUsuario = (usuarioId: string, nombre: string, sinJornadas = false) => {
+    const tieneManuales = manuales.some((m) => m.usuarioId === usuarioId)
+    return (
+      <>
+        {bloqueManual(usuarioId)}
+        {(!sinJornadas || tieneManuales) && (
+          <div className="flex items-center justify-end gap-1.5 text-xs text-muted-foreground pt-1 pr-1">
+            Subtotal {nombre}:
+            <span className="font-semibold text-foreground">S/ {(subtotalesPorUsuario.get(usuarioId) ?? 0).toFixed(2)}</span>
+          </div>
+        )}
+      </>
+    )
+  }
+
+  // Días manuales de una persona + su botón / formulario para agregar otro.
+  const bloqueManual = (usuarioId: string | null) => {
+    const suyos = usuarioId ? manuales.filter((m) => m.usuarioId === usuarioId) : []
+    const form = formManualDe(usuarioId)
+    if (!puedeManual && suyos.length === 0) return null
+    return (
+      <div className="mt-1.5 space-y-1.5">
+        {suyos.map((m) => (
+          <div key={m.id} className="border border-violet-300 bg-violet-50/50 rounded-md p-2.5 flex items-start gap-3">
+            <PenLine className="h-4 w-4 text-violet-600 mt-0.5 shrink-0" />
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs font-medium capitalize">{formatFechaCorta(m.fecha)}</span>
+                <Badge variant="outline" className="text-[10px] text-violet-700 border-violet-300 bg-violet-50">día manual</Badge>
+                <Badge variant="outline" className="text-[10px]">{m.destino}</Badge>
+              </div>
+              <div className="text-xs text-muted-foreground mt-0.5 break-words">{m.motivo}</div>
+            </div>
+            <span className="text-sm font-medium shrink-0">S/ {m.monto.toFixed(2)}</span>
+            <button
+              type="button"
+              onClick={() => setManuales((prev) => prev.filter((x) => x.id !== m.id))}
+              disabled={creando}
+              className="text-muted-foreground hover:text-red-600 shrink-0"
+              aria-label="Quitar día manual"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        ))}
+        {form ? (
+          <div className="border border-violet-300 rounded-md p-3 space-y-2.5 bg-background">
+            <p className="text-xs font-medium text-violet-700">
+              Día manual — no sale de una jornada (capacitación, examen médico…)
+            </p>
+            {form.usuarioFijo === null && (
+              <div className="space-y-1">
+                <Label className="text-xs">Persona</Label>
+                <Select
+                  value={form.usuarioId}
+                  onValueChange={(v) => {
+                    const t = terceros.find((x) => x.usuarioId === v)
+                    setFormManual({ ...form, usuarioId: v, monto: t?.tarifaDiaPEN ? String(t.tarifaDiaPEN) : form.monto })
+                  }}
+                >
+                  <SelectTrigger><SelectValue placeholder="Elegir persona (personal tercero)" /></SelectTrigger>
+                  <SelectContent>
+                    {terceros.map((t) => (
+                      <SelectItem key={t.usuarioId} value={t.usuarioId}>{t.nombre}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <Label className="text-xs">Fecha</Label>
+                <Input type="date" value={form.fecha} onChange={(e) => setFormManual({ ...form, fecha: e.target.value })} />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Monto (S/)</Label>
+                <Input type="number" min={0} step="0.01" value={form.monto} onChange={(e) => setFormManual({ ...form, monto: e.target.value })} />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Se carga a</Label>
+              <SelectorAsignacion
+                value={form.asignacion}
+                onChange={(v, etiqueta) => setFormManual({ ...form, asignacion: v, destino: etiqueta ?? '' })}
+                placeholder="Proyecto o centro de costo (ej. GYS.SEG)"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Motivo</Label>
+              <Input value={form.motivo} onChange={(e) => setFormManual({ ...form, motivo: e.target.value })} placeholder="Ej. Capacitación SCTR / Trabajos en altura" />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="ghost" size="sm" onClick={() => setFormManual(null)}>Cancelar</Button>
+              <Button type="button" size="sm" onClick={agregarManual}>Agregar</Button>
+            </div>
+          </div>
+        ) : (
+          puedeManual && usuarioId && (
+            <button
+              type="button"
+              onClick={() => abrirFormManual(usuarioId)}
+              disabled={creando || !!formManual}
+              className="flex items-center gap-1 text-xs text-violet-700 hover:underline disabled:opacity-50 disabled:no-underline"
+            >
+              <Plus className="h-3.5 w-3.5" /> Día manual (capacitación, etc.)
+            </button>
+          )
+        )}
+      </div>
+    )
+  }
 
   // Cabeceras por persona+proyecto, para no repetir nombre y código en cada
   // fila de día — las líneas ya vienen ordenadas por nombre/fecha del backend.
@@ -318,7 +534,8 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
             </div>
             <p className="text-xs text-muted-foreground">
               Se incluyen las horas aprobadas que no se hayan pagado. Admin, gerente y coordinador ven además los días
-              con la jornada sin cerrar o sin aprobar (pago provisional por asistencia, con aviso).
+              con la jornada sin cerrar o sin aprobar (pago provisional por asistencia, con aviso), y pueden agregar
+              días manuales (capacitación, etc.) cargados a un proyecto o centro de costo.
             </p>
           </div>
         )}
@@ -371,12 +588,23 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
                     />
                     <span className={`text-sm font-semibold ${personaFuera ? 'text-muted-foreground line-through' : ''}`}>{l.nombre}</span>
                     <span className="ml-auto text-xs text-muted-foreground">
-                      {personaFuera ? 'no se paga ahora' : `${persona.incluidos} de ${persona.total} día${persona.total !== 1 ? 's' : ''}`}
+                      {personaFuera
+                        ? manuales.some((m) => m.usuarioId === l.usuarioId) ? 'solo días manuales' : 'no se paga ahora'
+                        : `${persona.incluidos} de ${persona.total} día${persona.total !== 1 ? 's' : ''}`}
                     </span>
                   </div>
                 )
-                // Persona desmarcada entera: solo su cabecera, sin días ni descripción.
-                if (personaFuera) return esPrimeroDeUsuario ? <div key={key}>{cabeceraPersona}</div> : null
+                // Persona desmarcada entera: solo su cabecera (y sus días manuales, si
+                // tiene), sin días de jornada ni descripción.
+                if (personaFuera) {
+                  if (!esPrimeroDeUsuario && !esUltimoDeUsuario) return null
+                  return (
+                    <div key={key}>
+                      {cabeceraPersona}
+                      {esUltimoDeUsuario && pieUsuario(l.usuarioId, l.nombre, true)}
+                    </div>
+                  )
+                }
                 return (
                   <div key={key}>
                     {cabeceraPersona}
@@ -447,22 +675,38 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
                         className="w-28 shrink-0"
                       />
                     </div>
-                    {esUltimoDeUsuario && (
-                      <div className="flex items-center justify-end gap-1.5 text-xs text-muted-foreground pt-1 pr-1">
-                        Subtotal {l.nombre}:
-                        <span className="font-semibold text-foreground">
-                          S/ {(subtotalesPorUsuario.get(l.usuarioId) ?? 0).toFixed(2)}
-                        </span>
-                      </div>
-                    )}
+                    {esUltimoDeUsuario && pieUsuario(l.usuarioId, l.nombre)}
                   </div>
                 )
               })}
+              {/* Personas que solo tienen días manuales en esta liquidación. */}
+              {manualesSueltos.map(([usuarioId, dias]) => (
+                <div key={usuarioId}>
+                  <div className="mt-4 flex items-center gap-2.5 rounded-md border px-2.5 py-2 bg-violet-50/60 border-violet-200">
+                    <PenLine className="h-4 w-4 text-violet-600" />
+                    <span className="text-sm font-semibold">{dias[0].nombre}</span>
+                    <span className="ml-auto text-xs text-muted-foreground">solo días manuales</span>
+                  </div>
+                  {pieUsuario(usuarioId, dias[0].nombre)}
+                </div>
+              ))}
+              {puedeManual && (
+                <div className="pt-2">
+                  {formManualDe(null) ? (
+                    bloqueManual(null)
+                  ) : (
+                    <Button type="button" variant="outline" size="sm" onClick={() => abrirFormManual(null)} disabled={creando || !!formManual} className="w-full border-dashed text-violet-700">
+                      <Plus className="h-4 w-4 mr-1" /> Día manual para otra persona
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
             <div className="flex items-center justify-between border-t pt-2 text-sm font-medium">
               <span className="flex items-center gap-1.5 text-muted-foreground font-normal">
                 <Users className="h-3.5 w-3.5" />
-                {lineas.filter((l) => l.incluido).length} de {lineas.length} días · {subtotalesPorUsuario.size} persona{subtotalesPorUsuario.size !== 1 && 's'}
+                {lineas.filter((l) => l.incluido).length} de {lineas.length} días
+                {manuales.length > 0 && ` + ${manuales.length} manual${manuales.length !== 1 ? 'es' : ''}`} · {subtotalesPorUsuario.size} persona{subtotalesPorUsuario.size !== 1 && 's'}
               </span>
               <span>Total S/ {totalGeneral.toFixed(2)}</span>
             </div>

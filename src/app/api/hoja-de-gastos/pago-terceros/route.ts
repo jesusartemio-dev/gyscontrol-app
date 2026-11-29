@@ -4,7 +4,12 @@ import { authOptions } from '@/lib/auth'
 import { tieneRol } from '@/lib/auth/roles'
 import { prisma } from '@/lib/prisma'
 import { generarNumeroHoja } from '@/lib/utils/generarNumeroHoja'
-import { calcularGruposPagoTerceros, ROLES_PAGO_PROVISIONAL } from '@/lib/services/pagoTerceros'
+import {
+  calcularGruposPagoTerceros,
+  diasTercerosPagados,
+  listarTercerosActivos,
+  ROLES_PAGO_PROVISIONAL,
+} from '@/lib/services/pagoTerceros'
 
 const ROLES_PERMITIDOS = ['admin', 'gerente', 'gestor', 'coordinador', 'proyectos']
 
@@ -19,11 +24,26 @@ interface DiaPayload {
   monto: number
 }
 
+/**
+ * Día que no sale de una jornada (capacitación, examen médico…): lo agrega a
+ * mano quien liquida, con su motivo, monto y a qué se carga (un proyecto o un
+ * centro de costo, uno de los dos).
+ */
+interface DiaManualPayload {
+  usuarioId: string
+  fecha: string
+  proyectoId: string | null
+  centroCostoId: string | null
+  monto: number
+  motivo: string
+}
+
 interface PagoTercerosPayload {
   fechaDesde: string
   fechaHasta: string
   proyectoId?: string
   dias: DiaPayload[]
+  manuales?: DiaManualPayload[]
   /** Descripción editada por el usuario, por persona+proyecto — clave `usuarioId::proyectoId`. */
   descripciones?: Record<string, string>
 }
@@ -63,8 +83,13 @@ export async function POST(req: Request) {
     if (!payload.fechaDesde || !payload.fechaHasta) {
       return NextResponse.json({ error: 'fechaDesde y fechaHasta son requeridos' }, { status: 400 })
     }
-    if (!Array.isArray(payload.dias) || payload.dias.length === 0) {
+    if (!Array.isArray(payload.dias)) payload.dias = []
+    const manualesPayload = Array.isArray(payload.manuales) ? payload.manuales : []
+    if (payload.dias.length === 0 && manualesPayload.length === 0) {
       return NextResponse.json({ error: 'Debe incluir al menos un día' }, { status: 400 })
+    }
+    if (manualesPayload.length > 0 && !tieneRol(session, ROLES_PAGO_PROVISIONAL)) {
+      return NextResponse.json({ error: 'Sin permisos para agregar días manuales' }, { status: 403 })
     }
 
     const fechaDesde = new Date(`${payload.fechaDesde}T00:00:00`)
@@ -108,7 +133,55 @@ export async function POST(req: Request) {
       diasValidos.push({ ...dia, monto })
     }
 
-    if (diasValidos.length === 0) {
+    // Días manuales: validar persona (tercero activo), destino, monto y motivo.
+    type ManualValido = DiaManualPayload & { nombre: string; destino: string }
+    const manualesValidos: ManualValido[] = []
+    if (manualesPayload.length > 0) {
+      const terceros = new Map((await listarTercerosActivos()).map((t) => [t.usuarioId, t]))
+      const proyectos = new Map(
+        (await prisma.proyecto.findMany({
+          where: { id: { in: manualesPayload.flatMap((m) => (m.proyectoId ? [m.proyectoId] : [])) } },
+          select: { id: true, codigo: true },
+        })).map((p) => [p.id, p.codigo]),
+      )
+      const centros = new Map(
+        (await prisma.centroCosto.findMany({
+          where: { id: { in: manualesPayload.flatMap((m) => (m.centroCostoId ? [m.centroCostoId] : [])) } },
+          select: { id: true, nombre: true },
+        })).map((c) => [c.id, c.nombre]),
+      )
+      // Un día manual cargado a un proyecto ocupa ese día: no puede ser uno ya
+      // pagado ni uno que se esté pagando por jornada en esta misma liquidación.
+      const pagados = await diasTercerosPagados(fechaDesde, fechaHasta)
+      const enEstaLiquidacion = new Set(diasValidos.map((d) => `${d.usuarioId}::${d.proyectoId}::${d.fecha}`))
+
+      for (const m of manualesPayload) {
+        const tercero = terceros.get(m.usuarioId)
+        const motivo = (m.motivo ?? '').trim()
+        const monto = Number(m.monto)
+        const destino = m.proyectoId ? proyectos.get(m.proyectoId) : m.centroCostoId ? centros.get(m.centroCostoId) : undefined
+        if (
+          !tercero || !motivo || !Number.isFinite(monto) || monto <= 0 ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(m.fecha) || !destino || (m.proyectoId && m.centroCostoId)
+        ) {
+          return NextResponse.json(
+            { error: `Día manual incompleto o inválido${tercero ? ` (${tercero.nombre} ${m.fecha})` : ''}: revisa fecha, a qué se carga, monto y motivo` },
+            { status: 400 },
+          )
+        }
+        if (m.proyectoId) {
+          const clave = `${m.usuarioId}::${m.proyectoId}::${m.fecha}`
+          if (pagados.has(clave) || enEstaLiquidacion.has(clave)) {
+            omitidas.push(`${tercero.nombre} / ${destino} / ${m.fecha} (día manual: ese día ya se paga)`)
+            continue
+          }
+          enEstaLiquidacion.add(clave)
+        }
+        manualesValidos.push({ ...m, motivo, monto, nombre: tercero.nombre, destino })
+      }
+    }
+
+    if (diasValidos.length === 0 && manualesValidos.length === 0) {
       return NextResponse.json(
         {
           error: 'Ninguno de los días sigue disponible — probablemente ya se liquidaron en otra hoja mientras revisabas.',
@@ -119,9 +192,14 @@ export async function POST(req: Request) {
     }
 
     // Agrupar por persona (1 hoja) y dentro de eso por proyecto (1 línea).
-    const porPersona = new Map<string, { nombre: string; porProyecto: Map<string, DiaValido[]> }>()
+    // Los días manuales van aparte: una línea cada uno.
+    const porPersona = new Map<string, { nombre: string; porProyecto: Map<string, DiaValido[]>; manuales: ManualValido[] }>()
+    for (const m of manualesValidos) {
+      if (!porPersona.has(m.usuarioId)) porPersona.set(m.usuarioId, { nombre: m.nombre, porProyecto: new Map(), manuales: [] })
+      porPersona.get(m.usuarioId)!.manuales.push(m)
+    }
     for (const d of diasValidos) {
-      if (!porPersona.has(d.usuarioId)) porPersona.set(d.usuarioId, { nombre: d.nombre, porProyecto: new Map() })
+      if (!porPersona.has(d.usuarioId)) porPersona.set(d.usuarioId, { nombre: d.nombre, porProyecto: new Map(), manuales: [] })
       const persona = porPersona.get(d.usuarioId)!
       const grupoKey = claveGrupo(d.usuarioId, d.proyectoId)
       if (!persona.porProyecto.has(grupoKey)) persona.porProyecto.set(grupoKey, [])
@@ -131,9 +209,10 @@ export async function POST(req: Request) {
     const hojasCreadas = await prisma.$transaction(async (tx) => {
       const resultado: Array<{ id: string; numero: string; empleadoId: string; nombre: string; total: number }> = []
 
-      for (const [usuarioId, { nombre, porProyecto }] of porPersona) {
+      for (const [usuarioId, { nombre, porProyecto, manuales }] of porPersona) {
         const gruposProyecto = Array.from(porProyecto.values())
-        const totalPersona = gruposProyecto.flat().reduce((s, d) => s + d.monto, 0)
+        const totalPersona =
+          gruposProyecto.flat().reduce((s, d) => s + d.monto, 0) + manuales.reduce((s, m) => s + m.monto, 0)
         // Con `tx`, no con el cliente global — ver el comentario en
         // generarNumeroHoja.ts: se llama varias veces en esta misma
         // transacción y necesita ver las hojas recién creadas.
@@ -211,6 +290,31 @@ export async function POST(req: Request) {
           })
         }
 
+        for (const m of manuales) {
+          await tx.gastoLinea.create({
+            data: {
+              hojaDeGastosId: creada.id,
+              categoriaGastoId: catHonorarios.id,
+              descripcion: `MANUAL — ${m.motivo} — ${nombre} — ${m.destino} — ${formatFechaCorta(m.fecha)} — Adjuntar Recibo por Honorarios`,
+              fecha: new Date(`${m.fecha}T00:00:00`),
+              monto: m.monto,
+              moneda: 'PEN',
+              proyectoId: m.proyectoId,
+              centroCostoId: m.proyectoId ? null : m.centroCostoId,
+              categoriaCosto: 'servicios',
+              updatedAt: new Date(),
+            },
+          })
+          // Cargado a un proyecto, el día queda ocupado: si luego aparece una
+          // jornada de esa persona ese día y proyecto, no se vuelve a pagar.
+          if (m.proyectoId) {
+            await tx.pagoTerceroDia.createMany({
+              data: [{ hojaDeGastosId: creada.id, usuarioId: m.usuarioId, proyectoId: m.proyectoId, fecha: new Date(m.fecha), provisional: false }],
+              skipDuplicates: true,
+            })
+          }
+        }
+
         // El monto ya se conoce por completo al crear (a diferencia de un
         // viático, que se sabe recién al rendir cuentas) — sincronizar los
         // campos de la cabecera ahora, igual que hace gasto-linea/route.ts al
@@ -231,7 +335,7 @@ export async function POST(req: Request) {
           data: {
             hojaDeGastosId: creada.id,
             tipo: 'creado',
-            descripcion: `Liquidación de terceros ${numero} creada por ${session.user.name ?? session.user.id} — ${gruposProyecto.length} línea(s)`,
+            descripcion: `Liquidación de terceros ${numero} creada por ${session.user.name ?? session.user.id} — ${gruposProyecto.length + manuales.length} línea(s)${manuales.length ? ` (${manuales.length} manual)` : ''}`,
             estadoNuevo: 'borrador',
             usuarioId: session.user.id,
             metadata: { fechaDesde: payload.fechaDesde, fechaHasta: payload.fechaHasta },

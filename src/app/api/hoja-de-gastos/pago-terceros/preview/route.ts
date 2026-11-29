@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { tieneRol } from '@/lib/auth/roles'
-import { calcularGruposPagoTerceros, ROLES_PAGO_PROVISIONAL } from '@/lib/services/pagoTerceros'
+import { calcularGruposPagoTerceros, listarTercerosActivos, ROLES_PAGO_PROVISIONAL } from '@/lib/services/pagoTerceros'
 
 // Roles que supervisan cuadrillas de campo y pueden liquidar terceros.
 const ROLES_PERMITIDOS = ['admin', 'gerente', 'gestor', 'coordinador', 'proyectos']
@@ -36,7 +36,9 @@ export async function GET(req: Request) {
     // Días con jornada sin aprobar: solo los ven (y pagan) admin/gerente/coordinador.
     const puedeProvisional = tieneRol(session, ROLES_PAGO_PROVISIONAL)
     const resultado = await calcularGruposPagoTerceros({ fechaDesde, fechaHasta, proyectoId, incluirProvisionales: puedeProvisional })
-    return NextResponse.json({ ...resultado, puedeProvisional })
+    // Días manuales (capacitación, etc.): mismos roles que el pago provisional.
+    const terceros = puedeProvisional ? await listarTercerosActivos() : []
+    return NextResponse.json({ ...resultado, puedeProvisional, terceros })
   } catch (error) {
     console.error('Error al previsualizar pago a terceros:', error)
     return NextResponse.json({ error: 'Error al calcular la liquidación' }, { status: 500 })

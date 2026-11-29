@@ -217,6 +217,24 @@ export interface PreviewPagoTercerosResult {
   tipoCambio: number
   /** El usuario puede pagar días con jornada sin aprobar (admin, gerente, coordinador). */
   puedeProvisional?: boolean
+  /** Terceros activos, para agregar días manuales (vacío si no tiene el rol). */
+  terceros?: TerceroActivo[]
+}
+
+export interface TerceroActivo {
+  usuarioId: string
+  nombre: string
+  tarifaDiaPEN: number
+}
+
+/** Día que no sale de una jornada (capacitación…): se carga a un proyecto O a un centro de costo. */
+export interface DiaManualPagoTercero {
+  usuarioId: string
+  fecha: string
+  proyectoId: string | null
+  centroCostoId: string | null
+  monto: number
+  motivo: string
 }
 
 export async function previsualizarPagoTerceros(params: {
@@ -237,6 +255,7 @@ export interface CrearPagoTercerosPayload {
   fechaHasta: string
   proyectoId?: string
   dias: Array<{ usuarioId: string; proyectoId: string; fecha: string; monto: number }>
+  manuales?: DiaManualPagoTercero[]
   /** Descripción editada por persona+proyecto — clave `usuarioId::proyectoId`. */
   descripciones?: Record<string, string>
 }

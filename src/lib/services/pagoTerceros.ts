@@ -317,9 +317,40 @@ export async function calcularGruposPagoTerceros(
   }
 
   const lineas = [...grupos.values(), ...provisionales.values()].map(aLinea)
+  // Por persona primero: el modal arma un bloque por persona (todos sus días
+  // seguidos), con su check para marcarla o desmarcarla entera.
   lineas.sort((a, b) =>
-    Number(a.provisional) - Number(b.provisional) ||
-    a.nombre.localeCompare(b.nombre) || a.fecha.localeCompare(b.fecha) || a.proyectoCodigo.localeCompare(b.proyectoCodigo))
+    a.nombre.localeCompare(b.nombre) || a.proyectoCodigo.localeCompare(b.proyectoCodigo) || a.fecha.localeCompare(b.fecha))
 
   return { lineas, horasPorDia: horasDia, tipoCambio }
+}
+
+export interface TerceroActivo {
+  usuarioId: string
+  nombre: string
+  /** Tarifa/día en PEN (convertida si está en USD); 0 si no tiene. */
+  tarifaDiaPEN: number
+}
+
+/**
+ * Personal tercero: a quién se le puede agregar un día manual
+ * (capacitación, examen médico…) que no sale de una jornada de campo.
+ */
+export async function listarTercerosActivos(): Promise<TerceroActivo[]> {
+  const { tipoCambio } = await obtenerParametros()
+  const empleados = await prisma.empleado.findMany({
+    // Sin filtrar por `activo`: a terceros eventuales se les marca inactivos
+    // entre contrataciones y aun así siguen saliendo en jornadas.
+    where: { tipoPersonal: 'tercero' },
+    select: { userId: true, tarifaDia: true, monedaTarifa: true, user: { select: { name: true } } },
+  })
+  return empleados
+    .map((e) => ({
+      usuarioId: e.userId,
+      nombre: e.user.name ?? 'Sin nombre',
+      tarifaDiaPEN: e.tarifaDia
+        ? Math.round((e.monedaTarifa === 'USD' ? e.tarifaDia * tipoCambio : e.tarifaDia) * 100) / 100
+        : 0,
+    }))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre))
 }
