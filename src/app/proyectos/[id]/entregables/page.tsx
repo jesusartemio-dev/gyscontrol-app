@@ -28,7 +28,7 @@ import {
 } from '@/components/ui/dialog'
 import {
   DISCIPLINAS, ENTREGABLES_SUGERIDOS, ETIQUETA_GRUPO, GRUPOS, TIPOS_DOCUMENTO,
-  grupoDe, type GrupoEntregable,
+  grupoDe, tipoPorSigla, type GrupoEntregable,
 } from '@/lib/documentos/estandarDocumental'
 import {
   actualizarEntregable, crearEntregables, eliminarEntregable, getEntregables,
@@ -379,8 +379,15 @@ function ModalAgregar({ abierto, onCerrar, proyectoId, yaPuestos, onAgregado }: 
                         />
                         <span className="min-w-0 flex-1">
                           <span className="block leading-snug">{titulo}</span>
+                          {/* Con la sigla sola, tres documentos distintos se
+                              leen como "IN · COR" repetido. El nombre del tipo
+                              deja ver que un informe de avance y uno final son
+                              dos entregables que comparten tipo, no un error. */}
                           <span className="text-[10px] text-muted-foreground">
-                            {tipo} · {disciplina}
+                            {tipoPorSigla(tipo)?.nombre ?? tipo}
+                            {' · '}
+                            {DISCIPLINAS.find(d => d.sigla === disciplina)?.nombre ?? disciplina}
+                            <span className="ml-1 font-mono opacity-60">{tipo}-{disciplina}</span>
                             {yaEsta && <span className="ml-1 text-green-600"><Check className="inline h-2.5 w-2.5" /> ya está</span>}
                           </span>
                         </span>
