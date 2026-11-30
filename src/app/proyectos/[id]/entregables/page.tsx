@@ -13,7 +13,7 @@ import { use } from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
 import {
-  AlertCircle, ArrowLeft, Check, FileText, Loader2, Plus, Trash2, ExternalLink,
+  ArrowLeft, Check, FileText, Loader2, Plus, Trash2, ExternalLink,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -30,6 +30,7 @@ import {
   DISCIPLINAS, ENTREGABLES_SUGERIDOS, ETIQUETA_GRUPO, GRUPOS, TIPOS_DOCUMENTO,
   grupoDe, tipoPorSigla, type GrupoEntregable,
 } from '@/lib/documentos/estandarDocumental'
+import PanelDatosNexa from './PanelDatosNexa'
 import {
   actualizarEntregable, crearEntregables, eliminarEntregable, getEntregables,
   type Entregable, type ListadoEntregables, type NuevoEntregable,
@@ -107,35 +108,21 @@ export default function EntregablesPage({ params }: { params: Promise<{ id: stri
         </Button>
       </div>
 
-      {/* Sin estos datos del proyecto no hay código que componer, así que se
-          dice antes de que el usuario agregue nada y se quede sin código. */}
-      {datos.faltantes.length > 0 && (
-        <Card className="border-amber-200 bg-amber-50">
-          <CardContent className="py-3 text-sm">
-            <div className="flex items-start gap-2">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-              <div className="space-y-1">
-                <p className="font-medium text-amber-900">
-                  Faltan datos del proyecto para componer los códigos de Nexa
-                </p>
-                <ul className="list-inside list-disc text-xs text-amber-800">
-                  {datos.faltantes.map((f, i) => <li key={i}>{f}</li>)}
-                </ul>
-                <p className="text-xs text-amber-700">
-                  Los documentos se pueden agregar igual; el código se completa después.
-                </p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+      {/* Sin PEP, etapa y área no hay código de Nexa que componer, y este es
+          el sitio donde uno se entera de que faltan — así que se editan acá
+          mismo en vez de mandar a buscarlos a otra pantalla. En el estándar
+          GYS no hacen falta, por eso el panel solo sale para Nexa. */}
+      {datos.estandar === 'nexa' && (
+        <PanelDatosNexa
+          proyectoId={proyectoId}
+          codigoPEP={datos.proyecto.codigoPEP}
+          etapa={datos.proyecto.etapa}
+          areaSeccion={datos.proyecto.areaSeccion}
+          faltantes={datos.faltantes}
+          avisos={datos.avisos}
+          onGuardado={cargar}
+        />
       )}
-      {datos.avisos.map((a, i) => (
-        <Card key={i} className="border-amber-200 bg-amber-50">
-          <CardContent className="py-2 text-xs text-amber-800 flex items-start gap-2">
-            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{a}
-          </CardContent>
-        </Card>
-      ))}
 
       {total === 0 ? (
         <Card>
