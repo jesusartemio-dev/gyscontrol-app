@@ -1210,6 +1210,7 @@ model Proyecto {
   contactosCliente               ProyectoContactoCliente[]
   matrizComunicacion             MatrizComunicacion?
   documentosMeta                 DocumentoProyectoMeta[]
+  entregables                    ProyectoEntregable[]
   tdrAnalisis                    ProyectoTdrAnalisis?
   cotizacionDocumento            ProyectoCotizacionDocumento?
   planTrabajo                    PlanTrabajo?
@@ -6199,6 +6200,65 @@ model MatrizComunicacionFila {
 /// Metadata de documento por proyecto+tipo (código, revisión, firmas), reutilizable
 /// para futuros documentos con plantilla oficial. MatrizComunicacion mantiene sus
 /// propias 7 columnas (no migradas acá) — unificación es trabajo futuro.
+/// Una fila del listado de entregables que se le compromete al cliente.
+///
+/// Es el equivalente del "LISTADO DE ENTREGABLES DEL PROYECTO" que hoy se
+/// lleva en Excel: qué documentos van, con qué código, en qué revisión, para
+/// cuándo, y qué respondió el cliente.
+///
+/// No reemplaza a DocumentoProyectoMeta, que guarda el cajetín (quién
+/// desarrolló, verificó y aprobó) de los documentos que la app templetea.
+/// Un entregable puede apuntar con `origenSeccion` a la sección que lo
+/// genera —el organigrama, el IPERC— o no apuntar a ninguna, si es un plano
+/// o un documento que se hace fuera.
+model ProyectoEntregable {
+  id         String @id @default(cuid())
+  proyectoId String
+
+  /// Sigla de 2 letras del tipo: OR, DW, MT… Ver lib/documentos/estandarDocumental.
+  tipo String
+  /// Sigla de 3 letras de la disciplina: COR, SEG, ELE…
+  disciplina String
+  /// 4 dígitos en Nexa, 3 en el formato GYS. Se reinicia al cambiar tipo o disciplina.
+  correlativo String
+  /// El código completo ya compuesto. Se guarda armado y no se recalcula al
+  /// vuelo: una vez emitido al cliente, el código es el que se emitió, aunque
+  /// después cambie el PEP o el área del proyecto.
+  codigo String?
+  /// A interna · B primera emisión al cliente · C, D… y luego 0, 1, 2.
+  revision String @default("A")
+  titulo   String
+
+  /// Digital | Físico y digital — la columna FORMATO del listado de Nexa.
+  formato String?
+
+  // Control de emisión: las columnas que hoy se llenan a mano en el Excel.
+  fechaProgramada DateTime?
+  fechaEmision    DateTime?
+  transmittal     String?
+  /// pendiente | enviado | aceptado | observado. Nexa responde "Aceptado", no "Aprobado".
+  estadoCliente  String    @default("pendiente")
+  fechaRespuesta DateTime?
+  observaciones  String?
+
+  /// La sección de la app que genera este documento ('organigrama', 'iperc',
+  /// 'mpp', 'pets', 'cronograma', 'plan-trabajo'…), para poder saltar a ella.
+  /// Null en los que se preparan fuera de la app.
+  origenSeccion String?
+
+  orden     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  proyecto Proyecto @relation(fields: [proyectoId], references: [id], onDelete: Cascade)
+
+  /// Dentro de un proyecto no puede repetirse el correlativo de un mismo tipo
+  /// y disciplina: es justo lo que distingue un documento de otro.
+  @@unique([proyectoId, tipo, disciplina, correlativo])
+  @@index([proyectoId, estadoCliente])
+  @@map("proyecto_entregable")
+}
+
 model DocumentoProyectoMeta {
   id                String   @id @default(cuid())
   proyectoId        String

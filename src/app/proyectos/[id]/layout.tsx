@@ -151,7 +151,7 @@ export default function ProyectoLayout({ children }: ProyectoLayoutProps) {
 
   // Páginas que necesitan ancho completo (sin sidebar)
   // Includes specific page names AND path patterns for detail views
-  const fullWidthPages = ['cronograma', 'listas', 'pedidos', 'organigrama', 'matriz-comunicacion', 'tdr', 'plan-trabajo', 'iperc', 'mpp', 'pets']
+  const fullWidthPages = ['cronograma', 'listas', 'pedidos', 'organigrama', 'matriz-comunicacion', 'tdr', 'plan-trabajo', 'iperc', 'mpp', 'pets', 'entregables']
   const fullWidthPatterns = [
     '/listas/', // Lista detail view (e.g., /listas/[listaId])
     '/pedidos/', // Pedido detail view
@@ -187,6 +187,7 @@ export default function ProyectoLayout({ children }: ProyectoLayoutProps) {
     'iperc': 'IPERC',
     'mpp': 'MPP',
     'pets': 'PETS',
+    'entregables': 'Entregables',
     'personal-planificado': 'Personal Planificado',
     'personal': 'Personal',
   }

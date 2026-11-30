@@ -1,0 +1,445 @@
+'use client'
+
+/**
+ * El listado de entregables del proyecto: qué documentos se le comprometieron
+ * al cliente, con qué código, en qué revisión y cómo va cada uno.
+ *
+ * Reemplaza el Excel que hoy se lleva aparte —el "LISTADO DE ENTREGABLES DEL
+ * PROYECTO" de Nexa— con la ventaja de que el código se compone solo según el
+ * estándar del cliente y el correlativo lo lleva la app.
+ */
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { use } from 'react'
+import Link from 'next/link'
+import { toast } from 'sonner'
+import {
+  AlertCircle, ArrowLeft, Check, FileText, Loader2, Plus, Trash2, ExternalLink,
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import {
+  Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  DISCIPLINAS, ENTREGABLES_SUGERIDOS, ETIQUETA_GRUPO, GRUPOS, TIPOS_DOCUMENTO,
+  grupoDe, type GrupoEntregable,
+} from '@/lib/documentos/estandarDocumental'
+import {
+  actualizarEntregable, crearEntregables, eliminarEntregable, getEntregables,
+  type Entregable, type ListadoEntregables, type NuevoEntregable,
+} from '@/lib/services/entregables'
+
+const ESTADOS = [
+  { value: 'pendiente', label: 'Pendiente', clase: 'bg-gray-100 text-gray-700' },
+  { value: 'enviado', label: 'Enviado', clase: 'bg-blue-100 text-blue-700' },
+  // Nexa responde "Aceptado", no "Aprobado" — así lo dice su estándar.
+  { value: 'aceptado', label: 'Aceptado', clase: 'bg-green-100 text-green-700' },
+  { value: 'observado', label: 'Observado', clase: 'bg-amber-100 text-amber-700' },
+]
+
+const fecha = (v: string | null) =>
+  v ? new Date(v).toLocaleDateString('es-PE', { day: '2-digit', month: 'short', timeZone: 'UTC' }) : '—'
+
+export default function EntregablesPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id: proyectoId } = use(params)
+  const [datos, setDatos] = useState<ListadoEntregables | null>(null)
+  const [cargando, setCargando] = useState(true)
+  const [abrirAgregar, setAbrirAgregar] = useState(false)
+
+  const cargar = useCallback(async () => {
+    try {
+      setDatos(await getEntregables(proyectoId))
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Error al cargar')
+    } finally {
+      setCargando(false)
+    }
+  }, [proyectoId])
+
+  useEffect(() => { cargar() }, [cargar])
+
+  const porGrupo = useMemo(() => {
+    const m = new Map<GrupoEntregable, Entregable[]>()
+    for (const g of GRUPOS) m.set(g, [])
+    for (const e of datos?.entregables ?? []) m.get(e.grupo)?.push(e)
+    return m
+  }, [datos])
+
+  if (cargando) {
+    return (
+      <div className="space-y-3 p-4">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-40 w-full" />
+      </div>
+    )
+  }
+  if (!datos) return <div className="p-6 text-sm text-muted-foreground">No se pudo cargar el listado.</div>
+
+  const total = datos.entregables.length
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-start justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <Link href={`/proyectos/${proyectoId}`}>
+              <Button variant="ghost" size="sm" className="h-7 w-7 p-0"><ArrowLeft className="h-4 w-4" /></Button>
+            </Link>
+            <FileText className="h-5 w-5 text-indigo-600" />
+            <h1 className="text-lg font-semibold">Entregables</h1>
+            <Badge variant="outline" className="text-[10px]">
+              {datos.estandar === 'nexa' ? 'Código Nexa' : 'Código GYS'}
+            </Badge>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {datos.proyecto.codigo} — {datos.proyecto.nombre}
+            {total > 0 && ` · ${total} documento${total === 1 ? '' : 's'}`}
+          </p>
+        </div>
+        <Button size="sm" onClick={() => setAbrirAgregar(true)}>
+          <Plus className="h-4 w-4 mr-1" /> Agregar documentos
+        </Button>
+      </div>
+
+      {/* Sin estos datos del proyecto no hay código que componer, así que se
+          dice antes de que el usuario agregue nada y se quede sin código. */}
+      {datos.faltantes.length > 0 && (
+        <Card className="border-amber-200 bg-amber-50">
+          <CardContent className="py-3 text-sm">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+              <div className="space-y-1">
+                <p className="font-medium text-amber-900">
+                  Faltan datos del proyecto para componer los códigos de Nexa
+                </p>
+                <ul className="list-inside list-disc text-xs text-amber-800">
+                  {datos.faltantes.map((f, i) => <li key={i}>{f}</li>)}
+                </ul>
+                <p className="text-xs text-amber-700">
+                  Los documentos se pueden agregar igual; el código se completa después.
+                </p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+      {datos.avisos.map((a, i) => (
+        <Card key={i} className="border-amber-200 bg-amber-50">
+          <CardContent className="py-2 text-xs text-amber-800 flex items-start gap-2">
+            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{a}
+          </CardContent>
+        </Card>
+      ))}
+
+      {total === 0 ? (
+        <Card>
+          <CardContent className="py-10 text-center text-sm text-muted-foreground">
+            Todavía no hay entregables. Usa «Agregar documentos» para marcar los que lleva este proyecto.
+          </CardContent>
+        </Card>
+      ) : (
+        GRUPOS.map(grupo => {
+          const filas = porGrupo.get(grupo) ?? []
+          if (!filas.length) return null
+          return (
+            <GrupoTabla
+              key={grupo}
+              titulo={ETIQUETA_GRUPO[grupo]}
+              filas={filas}
+              proyectoId={proyectoId}
+              onCambio={cargar}
+            />
+          )
+        })
+      )}
+
+      <ModalAgregar
+        abierto={abrirAgregar}
+        onCerrar={() => setAbrirAgregar(false)}
+        proyectoId={proyectoId}
+        yaPuestos={datos.entregables}
+        onAgregado={() => { setAbrirAgregar(false); cargar() }}
+      />
+    </div>
+  )
+}
+
+function GrupoTabla({ titulo, filas, proyectoId, onCambio }: {
+  titulo: string
+  filas: Entregable[]
+  proyectoId: string
+  onCambio: () => void
+}) {
+  const cambiar = async (e: Entregable, cambios: Partial<Entregable>) => {
+    try {
+      await actualizarEntregable(proyectoId, e.id, cambios)
+      onCambio()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo guardar')
+    }
+  }
+
+  const borrar = async (e: Entregable) => {
+    if (!window.confirm(`¿Quitar "${e.titulo}" del listado?`)) return
+    try {
+      await eliminarEntregable(proyectoId, e.id)
+      toast.success('Entregable quitado')
+      onCambio()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo quitar')
+    }
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        {titulo} <span className="font-normal">({filas.length})</span>
+      </h2>
+      <div className="overflow-x-auto rounded-lg border">
+        <table className="w-full text-xs">
+          <thead className="bg-muted/50">
+            <tr>
+              <th className="p-2 text-left font-medium">Código</th>
+              <th className="p-2 text-left font-medium">Documento</th>
+              <th className="w-14 p-2 text-center font-medium">Rev.</th>
+              <th className="w-24 p-2 text-left font-medium">Programada</th>
+              <th className="w-24 p-2 text-left font-medium">Emitida</th>
+              <th className="w-28 p-2 text-left font-medium">Transmittal</th>
+              <th className="w-28 p-2 text-left font-medium">Estado</th>
+              <th className="w-10 p-2" />
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {filas.map(e => {
+              const estado = ESTADOS.find(s => s.value === e.estadoCliente) ?? ESTADOS[0]
+              return (
+                <tr key={e.id} className="group hover:bg-muted/30">
+                  <td className="p-2 font-mono text-[11px] whitespace-nowrap">
+                    {e.codigo ?? <span className="text-muted-foreground italic">sin código</span>}
+                  </td>
+                  <td className="p-2">
+                    <span className="block">{e.titulo}</span>
+                    <span className="text-[10px] text-muted-foreground">
+                      {e.tipo} · {e.disciplina}
+                      {e.origenSeccion && (
+                        <Link
+                          href={`/proyectos/${proyectoId}/${e.origenSeccion}`}
+                          className="ml-1.5 inline-flex items-center gap-0.5 text-blue-600 hover:underline"
+                        >
+                          abrir <ExternalLink className="h-2.5 w-2.5" />
+                        </Link>
+                      )}
+                    </span>
+                  </td>
+                  <td className="p-2 text-center font-mono">{e.revision}</td>
+                  <td className="p-2">
+                    <Input
+                      type="date"
+                      className="h-7 text-xs"
+                      defaultValue={e.fechaProgramada?.slice(0, 10) ?? ''}
+                      onBlur={ev => {
+                        const v = ev.target.value || null
+                        if (v !== (e.fechaProgramada?.slice(0, 10) ?? null)) cambiar(e, { fechaProgramada: v })
+                      }}
+                    />
+                  </td>
+                  <td className="p-2 text-muted-foreground whitespace-nowrap">{fecha(e.fechaEmision)}</td>
+                  <td className="p-2">
+                    <Input
+                      className="h-7 text-xs"
+                      defaultValue={e.transmittal ?? ''}
+                      placeholder="—"
+                      onBlur={ev => {
+                        const v = ev.target.value.trim() || null
+                        if (v !== e.transmittal) cambiar(e, { transmittal: v })
+                      }}
+                    />
+                  </td>
+                  <td className="p-2">
+                    <Select value={e.estadoCliente} onValueChange={v => cambiar(e, { estadoCliente: v })}>
+                      <SelectTrigger className={`h-7 border-0 text-xs ${estado.clase}`}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {ESTADOS.map(s => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </td>
+                  <td className="p-2">
+                    <Button
+                      variant="ghost" size="sm"
+                      className="h-7 w-7 p-0 text-red-600 opacity-0 transition-opacity hover:bg-red-50 group-hover:opacity-100"
+                      onClick={() => borrar(e)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+function ModalAgregar({ abierto, onCerrar, proyectoId, yaPuestos, onAgregado }: {
+  abierto: boolean
+  onCerrar: () => void
+  proyectoId: string
+  yaPuestos: Entregable[]
+  onAgregado: () => void
+}) {
+  const [marcados, setMarcados] = useState<Set<number>>(new Set())
+  const [guardando, setGuardando] = useState(false)
+  // Para lo que no está en la lista de siempre.
+  const [tipoLibre, setTipoLibre] = useState('DW')
+  const [discLibre, setDiscLibre] = useState('ELE')
+  const [tituloLibre, setTituloLibre] = useState('')
+
+  useEffect(() => { if (!abierto) { setMarcados(new Set()); setTituloLibre('') } }, [abierto])
+
+  const agrupados = useMemo(() => {
+    const m = new Map<GrupoEntregable, Array<{ i: number; titulo: string; tipo: string; disciplina: string }>>()
+    for (const g of GRUPOS) m.set(g, [])
+    ENTREGABLES_SUGERIDOS.forEach((e, i) => {
+      m.get(grupoDe(e.tipo, e.disciplina))?.push({ i, titulo: e.titulo, tipo: e.tipo, disciplina: e.disciplina })
+    })
+    return m
+  }, [])
+
+  const guardar = async () => {
+    const nuevos: NuevoEntregable[] = [...marcados].map(i => {
+      const s = ENTREGABLES_SUGERIDOS[i]
+      return {
+        tipo: s.tipo, disciplina: s.disciplina, titulo: s.titulo,
+        formato: s.formato ?? 'Digital', origenSeccion: s.origenSeccion ?? null,
+      }
+    })
+    if (tituloLibre.trim()) {
+      nuevos.push({ tipo: tipoLibre, disciplina: discLibre, titulo: tituloLibre.trim() })
+    }
+    if (!nuevos.length) { toast.error('Marca al menos un documento'); return }
+
+    try {
+      setGuardando(true)
+      const creados = await crearEntregables(proyectoId, nuevos)
+      toast.success(`${creados.length} documento${creados.length === 1 ? '' : 's'} agregado${creados.length === 1 ? '' : 's'}`)
+      onAgregado()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se pudo agregar')
+    } finally {
+      setGuardando(false)
+    }
+  }
+
+  return (
+    <Dialog open={abierto} onOpenChange={o => !o && onCerrar()}>
+      <DialogContent className="max-h-[88vh] max-w-2xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Agregar documentos al listado</DialogTitle>
+        </DialogHeader>
+
+        <div className="space-y-4">
+          {GRUPOS.map(g => {
+            const items = agrupados.get(g) ?? []
+            if (!items.length) return null
+            return (
+              <div key={g} className="space-y-1.5">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  {ETIQUETA_GRUPO[g]}
+                </h3>
+                <div className="grid gap-1.5 sm:grid-cols-2">
+                  {items.map(({ i, titulo, tipo, disciplina }) => {
+                    // Un mismo tipo puede ir varias veces (cuatro planos
+                    // eléctricos), así que haberlo puesto no lo bloquea: solo
+                    // se avisa para que no se duplique sin querer.
+                    const yaEsta = yaPuestos.some(e => e.titulo === titulo)
+                    return (
+                      <label
+                        key={i}
+                        className="flex cursor-pointer items-start gap-2 rounded border p-2 text-xs hover:bg-muted/40"
+                      >
+                        <Checkbox
+                          checked={marcados.has(i)}
+                          onCheckedChange={c => {
+                            setMarcados(prev => {
+                              const s = new Set(prev)
+                              if (c) s.add(i); else s.delete(i)
+                              return s
+                            })
+                          }}
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block leading-snug">{titulo}</span>
+                          <span className="text-[10px] text-muted-foreground">
+                            {tipo} · {disciplina}
+                            {yaEsta && <span className="ml-1 text-green-600"><Check className="inline h-2.5 w-2.5" /> ya está</span>}
+                          </span>
+                        </span>
+                      </label>
+                    )
+                  })}
+                </div>
+              </div>
+            )
+          })}
+
+          <div className="space-y-2 rounded-lg border border-dashed p-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Otro documento
+            </h3>
+            <div className="grid gap-2 sm:grid-cols-[110px_110px_1fr]">
+              <div className="space-y-1">
+                <Label className="text-[10px]">Tipo</Label>
+                <Select value={tipoLibre} onValueChange={setTipoLibre}>
+                  <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {TIPOS_DOCUMENTO.map(t => (
+                      <SelectItem key={t.sigla} value={t.sigla}>{t.sigla} — {t.nombre}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[10px]">Disciplina</Label>
+                <Select value={discLibre} onValueChange={setDiscLibre}>
+                  <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {DISCIPLINAS.map(d => (
+                      <SelectItem key={d.sigla} value={d.sigla}>{d.sigla} — {d.nombre}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[10px]">Título</Label>
+                <Input
+                  className="h-8 text-xs"
+                  value={tituloLibre}
+                  onChange={e => setTituloLibre(e.target.value)}
+                  placeholder="Ej. Plano de montaje de instrumentos"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" onClick={onCerrar} disabled={guardando}>Cancelar</Button>
+          <Button onClick={guardar} disabled={guardando}>
+            {guardando && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
+            Agregar {marcados.size > 0 && `(${marcados.size})`}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
