@@ -13,7 +13,7 @@ import { use } from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
 import {
-  ArrowLeft, Check, FileText, Loader2, Plus, Trash2, ExternalLink,
+  ArrowLeft, Check, FileText, Loader2, Plus, Trash2, ExternalLink, Pencil, Send,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -31,6 +31,7 @@ import {
   grupoDe, tipoPorSigla, type GrupoEntregable,
 } from '@/lib/documentos/estandarDocumental'
 import PanelDatosNexa from './PanelDatosNexa'
+import { ModalEditar, ModalEnviar } from './ModalesFila'
 import {
   actualizarEntregable, crearEntregables, eliminarEntregable, getEntregables,
   type Entregable, type ListadoEntregables, type NuevoEntregable,
@@ -52,6 +53,8 @@ export default function EntregablesPage({ params }: { params: Promise<{ id: stri
   const [datos, setDatos] = useState<ListadoEntregables | null>(null)
   const [cargando, setCargando] = useState(true)
   const [abrirAgregar, setAbrirAgregar] = useState(false)
+  const [editando, setEditando] = useState<Entregable | null>(null)
+  const [enviando, setEnviando] = useState<Entregable | null>(null)
 
   const cargar = useCallback(async () => {
     try {
@@ -141,6 +144,8 @@ export default function EntregablesPage({ params }: { params: Promise<{ id: stri
               filas={filas}
               proyectoId={proyectoId}
               onCambio={cargar}
+              onEditar={setEditando}
+              onEnviar={setEnviando}
             />
           )
         })
@@ -153,15 +158,29 @@ export default function EntregablesPage({ params }: { params: Promise<{ id: stri
         yaPuestos={datos.entregables}
         onAgregado={() => { setAbrirAgregar(false); cargar() }}
       />
+      <ModalEnviar
+        entregable={enviando}
+        proyectoId={proyectoId}
+        onCerrar={() => setEnviando(null)}
+        onGuardado={() => { setEnviando(null); cargar() }}
+      />
+      <ModalEditar
+        entregable={editando}
+        proyectoId={proyectoId}
+        onCerrar={() => setEditando(null)}
+        onGuardado={() => { setEditando(null); cargar() }}
+      />
     </div>
   )
 }
 
-function GrupoTabla({ titulo, filas, proyectoId, onCambio }: {
+function GrupoTabla({ titulo, filas, proyectoId, onCambio, onEditar, onEnviar }: {
   titulo: string
   filas: Entregable[]
   proyectoId: string
   onCambio: () => void
+  onEditar: (e: Entregable) => void
+  onEnviar: (e: Entregable) => void
 }) {
   const cambiar = async (e: Entregable, cambios: Partial<Entregable>) => {
     try {
@@ -199,7 +218,7 @@ function GrupoTabla({ titulo, filas, proyectoId, onCambio }: {
               <th className="w-24 p-2 text-left font-medium">Emitida</th>
               <th className="w-28 p-2 text-left font-medium">Transmittal</th>
               <th className="w-28 p-2 text-left font-medium">Estado</th>
-              <th className="w-10 p-2" />
+              <th className="w-24 p-2" />
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -259,13 +278,34 @@ function GrupoTabla({ titulo, filas, proyectoId, onCambio }: {
                     </Select>
                   </td>
                   <td className="p-2">
-                    <Button
-                      variant="ghost" size="sm"
-                      className="h-7 w-7 p-0 text-red-600 opacity-0 transition-opacity hover:bg-red-50 group-hover:opacity-100"
-                      onClick={() => borrar(e)}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
+                    <div className="flex items-center gap-0.5">
+                      {/* Registrar envío es la acción del día a día, así que
+                          se queda visible; editar y borrar salen al pasar. */}
+                      <Button
+                        variant="ghost" size="sm"
+                        className="h-7 w-7 p-0 text-blue-600 hover:bg-blue-50"
+                        title="Registrar envío al cliente"
+                        onClick={() => onEnviar(e)}
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost" size="sm"
+                        className="h-7 w-7 p-0 opacity-0 transition-opacity group-hover:opacity-100"
+                        title="Editar"
+                        onClick={() => onEditar(e)}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost" size="sm"
+                        className="h-7 w-7 p-0 text-red-600 opacity-0 transition-opacity hover:bg-red-50 group-hover:opacity-100"
+                        title="Quitar del listado"
+                        onClick={() => borrar(e)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
                   </td>
                 </tr>
               )
