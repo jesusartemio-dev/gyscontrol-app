@@ -228,6 +228,34 @@ export const ENTREGABLES_SUGERIDOS: EntregableSugerido[] = [
  * Varias primeras emisiones salieron como RA en vez de RB (hoja Correcciones,
  * punto 6), así que conviene proponer la siguiente en vez de teclearla.
  */
+export type EstadoRevision = 'sin_emitir' | 'interna' | 'emitida' | 'aprobada'
+
+export const ETIQUETA_REVISION: Record<EstadoRevision, string> = {
+  sin_emitir: 'Sin revisión',
+  interna: 'Interna — todavía no sale de GYS',
+  emitida: 'Emitida al cliente',
+  aprobada: 'Aprobada — revisión numérica',
+}
+
+/**
+ * Qué significa una revisión. No se guarda en la base porque se deduce de la
+ * letra: tener el significado en un campo aparte permitiría que dijera
+ * "interna" mientras la revisión dice B, y entonces no se sabría cuál de los
+ * dos miente.
+ *
+ * La secuencia la fija Nexa y GYS la adopta: A mientras se trabaja adentro,
+ * B en la primera emisión al cliente, C, D… en cada reemisión, y numérica
+ * cuando el documento ya está aprobado.
+ */
+export function estadoDeRevision(revision: string | null | undefined): EstadoRevision {
+  const r = (revision ?? '').trim().toUpperCase()
+  if (!r) return 'sin_emitir'
+  if (/^\d+$/.test(r)) return 'aprobada'
+  if (r === 'A') return 'interna'
+  if (/^[B-Z]$/.test(r)) return 'emitida'
+  return 'sin_emitir'
+}
+
 export function siguienteRevision(actual: string | null | undefined): string {
   const r = (actual ?? '').trim().toUpperCase()
   if (!r) return 'A'

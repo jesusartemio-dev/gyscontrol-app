@@ -14,6 +14,7 @@ import {
   ENTREGABLES_SUGERIDOS,
   normalizarPepNexa,
   validarFormatoPepNexa,
+  estadoDeRevision,
 } from '@/lib/documentos/estandarDocumental'
 
 describe('componerCodigoGys', () => {
@@ -141,5 +142,30 @@ describe('normalizarPepNexa', () => {
   })
   it('lo normalizado pasa la validación de Nexa', () => {
     expect(validarFormatoPepNexa(normalizarPepNexa('P.I.7901.25.081'))).toBe(true)
+  })
+})
+
+describe('estadoDeRevision', () => {
+  it('A es interna: no ha salido de GYS', () => {
+    expect(estadoDeRevision('A')).toBe('interna')
+  })
+  it('de B en adelante ya la vio el cliente', () => {
+    expect(estadoDeRevision('B')).toBe('emitida')
+    expect(estadoDeRevision('C')).toBe('emitida')
+    expect(estadoDeRevision('Z')).toBe('emitida')
+  })
+  it('la numérica es la aprobada', () => {
+    expect(estadoDeRevision('0')).toBe('aprobada')
+    expect(estadoDeRevision('2')).toBe('aprobada')
+  })
+  it('vacío o raro no se inventa un estado', () => {
+    expect(estadoDeRevision('')).toBe('sin_emitir')
+    expect(estadoDeRevision(null)).toBe('sin_emitir')
+    expect(estadoDeRevision('XX')).toBe('sin_emitir')
+  })
+  it('acompaña a siguienteRevision en todo el ciclo', () => {
+    // A interna → B emitida → ... → Z → 0 aprobada
+    expect(estadoDeRevision(siguienteRevision('A'))).toBe('emitida')
+    expect(estadoDeRevision(siguienteRevision('Z'))).toBe('aprobada')
   })
 })

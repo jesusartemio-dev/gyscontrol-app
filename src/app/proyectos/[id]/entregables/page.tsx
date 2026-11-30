@@ -28,7 +28,7 @@ import {
 } from '@/components/ui/dialog'
 import {
   DISCIPLINAS, ENTREGABLES_SUGERIDOS, ETIQUETA_GRUPO, GRUPOS, TIPOS_DOCUMENTO,
-  grupoDe, tipoPorSigla, type GrupoEntregable,
+  grupoDe, tipoPorSigla, estadoDeRevision, ETIQUETA_REVISION, type GrupoEntregable,
 } from '@/lib/documentos/estandarDocumental'
 import PanelDatosNexa from './PanelDatosNexa'
 import { ModalEditar, ModalEnviar } from './ModalesFila'
@@ -243,7 +243,20 @@ function GrupoTabla({ titulo, filas, proyectoId, onCambio, onEditar, onEnviar }:
                       )}
                     </span>
                   </td>
-                  <td className="p-2 text-center font-mono">{e.revision}</td>
+                  {/* El color dice en qué punto del ciclo va sin tener que
+                      recordar qué significa cada letra. */}
+                  <td
+                    className="p-2 text-center font-mono"
+                    title={ETIQUETA_REVISION[estadoDeRevision(e.revision)]}
+                  >
+                    <span className={
+                      estadoDeRevision(e.revision) === 'aprobada' ? 'text-green-700 font-semibold'
+                      : estadoDeRevision(e.revision) === 'emitida' ? 'text-blue-700 font-semibold'
+                      : 'text-muted-foreground'
+                    }>
+                      {e.revision}
+                    </span>
+                  </td>
                   <td className="p-2">
                     <Input
                       type="date"

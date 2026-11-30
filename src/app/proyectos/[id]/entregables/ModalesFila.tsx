@@ -22,7 +22,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import {
   Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
-import { DISCIPLINAS, TIPOS_DOCUMENTO, siguienteRevision } from '@/lib/documentos/estandarDocumental'
+import {
+  DISCIPLINAS, TIPOS_DOCUMENTO, siguienteRevision, estadoDeRevision, ETIQUETA_REVISION,
+} from '@/lib/documentos/estandarDocumental'
 import { actualizarEntregable, type Entregable } from '@/lib/services/entregables'
 
 const hoy = () => new Date().toISOString().slice(0, 10)
@@ -88,7 +90,11 @@ export function ModalEnviar({ entregable, proyectoId, onCerrar, onGuardado }: {
                 maxLength={2}
               />
               <p className="text-[10px] text-muted-foreground">
-                Venía en {entregable.revision}. A es interna, B la primera que ve el cliente.
+                Venía en <span className="font-mono">{entregable.revision}</span>{' '}
+                ({ETIQUETA_REVISION[estadoDeRevision(entregable.revision)].toLowerCase()})
+              </p>
+              <p className="text-[10px] font-medium text-blue-700">
+                {ETIQUETA_REVISION[estadoDeRevision(revision)]}
               </p>
             </div>
             <div className="space-y-1">
@@ -193,30 +199,44 @@ export function ModalEditar({ entregable, proyectoId, onCerrar, onGuardado }: {
             <Input className="h-8 text-xs" value={titulo} onChange={e => setTitulo(e.target.value)} />
           </div>
 
+          {/* w-full min-w-0: el trigger de shadcn trae w-fit y
+              whitespace-nowrap, así que con un nombre largo —"COR —
+              Coordinación / gestión de proyecto"— crecía hasta salirse del
+              modal en vez de recortarse. */}
           <div className="grid gap-3 sm:grid-cols-4">
-            <div className="space-y-1 sm:col-span-2">
+            <div className="min-w-0 space-y-1 sm:col-span-2">
               <Label className="text-xs">Tipo</Label>
               <Select value={tipo} onValueChange={setTipo}>
-                <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="h-8 w-full min-w-0 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
                 <SelectContent>
                   {TIPOS_DOCUMENTO.map(t => (
-                    <SelectItem key={t.sigla} value={t.sigla}>{t.sigla} — {t.nombre}</SelectItem>
+                    <SelectItem key={t.sigla} value={t.sigla}>
+                      <span className="font-mono">{t.sigla}</span>
+                      <span className="text-muted-foreground"> {t.nombre}</span>
+                    </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1 sm:col-span-2">
+            <div className="min-w-0 space-y-1 sm:col-span-2">
               <Label className="text-xs">Disciplina</Label>
               <Select value={disciplina} onValueChange={setDisciplina}>
-                <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="h-8 w-full min-w-0 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
                 <SelectContent>
                   {DISCIPLINAS.map(d => (
-                    <SelectItem key={d.sigla} value={d.sigla}>{d.sigla} — {d.nombre}</SelectItem>
+                    <SelectItem key={d.sigla} value={d.sigla}>
+                      <span className="font-mono">{d.sigla}</span>
+                      <span className="text-muted-foreground"> {d.nombre}</span>
+                    </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1 sm:col-span-2">
+            <div className="min-w-0 space-y-1 sm:col-span-2">
               <Label className="text-xs">Correlativo</Label>
               <Input
                 className="h-8 font-mono text-xs"
@@ -224,7 +244,7 @@ export function ModalEditar({ entregable, proyectoId, onCerrar, onGuardado }: {
                 onChange={e => setCorrelativo(e.target.value)}
               />
             </div>
-            <div className="space-y-1 sm:col-span-2">
+            <div className="min-w-0 space-y-1 sm:col-span-2">
               <Label className="text-xs">Revisión</Label>
               <Input
                 className="h-8 font-mono text-xs uppercase"
@@ -232,6 +252,11 @@ export function ModalEditar({ entregable, proyectoId, onCerrar, onGuardado }: {
                 onChange={e => setRevision(e.target.value)}
                 maxLength={2}
               />
+              {/* El significado no se guarda: se deduce de la letra, así que
+                  no puede contradecir a la revisión. */}
+              <p className="text-[10px] text-muted-foreground">
+                {ETIQUETA_REVISION[estadoDeRevision(revision)]}
+              </p>
             </div>
           </div>
 
