@@ -12,6 +12,8 @@ import {
   TIPOS_DOCUMENTO,
   esDisciplinaValida,
   ENTREGABLES_SUGERIDOS,
+  normalizarPepNexa,
+  validarFormatoPepNexa,
 } from '@/lib/documentos/estandarDocumental'
 
 describe('componerCodigoGys', () => {
@@ -115,5 +117,29 @@ describe('ENTREGABLES_SUGERIDOS', () => {
     // Organigrama, matriz, cronograma, plan de trabajo, hitos, IPERC, PETS, MEPP.
     expect(conOrigen.length).toBeGreaterThanOrEqual(8)
     for (const e of conOrigen) expect(e.origenSeccion).toMatch(/^[a-z-]+$/)
+  })
+})
+
+describe('normalizarPepNexa', () => {
+  it('acepta el PEP tal como viene en el asunto del correo', () => {
+    // El correo de CJM51 dice P.I.7901.25.081 y el código VL-I790125081-...
+    expect(normalizarPepNexa('P.I.7901.25.081')).toBe('I790125081')
+    expect(normalizarPepNexa('p.i.7901.25.081')).toBe('I790125081')
+    expect(normalizarPepNexa('P.I. 7901.25.081')).toBe('I790125081')
+  })
+  it('deja igual el que ya está bien escrito', () => {
+    expect(normalizarPepNexa('I790125081')).toBe('I790125081')
+    expect(normalizarPepNexa('i790126035')).toBe('I790126035')
+    // La letra la asigna Nexa: CJM47 es L, no I.
+    expect(normalizarPepNexa('L758856552')).toBe('L758856552')
+  })
+  it('quita puntos sin inventar la letra cuando no viene', () => {
+    // Nueve dígitos sueltos: no hay forma de saber la letra, se devuelven
+    // para que la validación avise en vez de adivinar una I.
+    expect(normalizarPepNexa('7901.25.081')).toBe('790125081')
+    expect(validarFormatoPepNexa(normalizarPepNexa('7901.25.081'))).toBe(false)
+  })
+  it('lo normalizado pasa la validación de Nexa', () => {
+    expect(validarFormatoPepNexa(normalizarPepNexa('P.I.7901.25.081'))).toBe(true)
   })
 })

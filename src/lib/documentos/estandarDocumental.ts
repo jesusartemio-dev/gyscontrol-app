@@ -239,6 +239,30 @@ export function siguienteRevision(actual: string | null | undefined): string {
   return r
 }
 
+// ─── PEP de Nexa ──────────────────────────────────────────────────────────
+
+/**
+ * Limpia el PEP tal como viene escrito en los correos de Nexa.
+ *
+ * En el asunto aparece con puntos y prefijo —`P.I.7901.25.081`— pero en el
+ * código del documento va corrido: `VL-I790125081-3GYS-0240COR0002`. Sin esto
+ * cada quien decide si copiarlo con puntos o sin ellos, y el código sale
+ * distinto según quién lo escriba.
+ *
+ * La letra inicial la asigna Nexa según el tipo de proyecto (CJM51 es `I`,
+ * CJM47 es `L`), así que se toma del texto y nunca se inventa: si vienen solo
+ * los dígitos, se devuelven tal cual para que `validarFormatoPepNexa` avise.
+ */
+export function normalizarPepNexa(texto: string): string {
+  const limpio = (texto ?? '').toUpperCase().replace(/[\s.\-_/]/g, '')
+  // "PI790125081" → la P del prefijo sobra, la I es la letra del PEP.
+  const conPrefijo = limpio.match(/^P([A-Z])(\d{9})$/)
+  if (conPrefijo) return `${conPrefijo[1]}${conPrefijo[2]}`
+  const yaValido = limpio.match(/^([A-Z])(\d{9})$/)
+  if (yaValido) return limpio
+  return limpio
+}
+
 // ─── Código GYS ───────────────────────────────────────────────────────────
 
 export interface ComposerInputGys {

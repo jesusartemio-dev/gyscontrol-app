@@ -17,7 +17,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ETAPAS_SUGERIDAS, OTRA_ETAPA } from '@/lib/config/etapasProyecto'
-import { validarFormatoPepNexa } from '@/lib/documentos/estandarDocumental'
+import { normalizarPepNexa, validarFormatoPepNexa } from '@/lib/documentos/estandarDocumental'
 
 /** Las cuatro que Nexa tiene asignadas a GYS en Cajamarquilla, según el Excel. */
 const AREAS_NEXA = ['0240', '0250', '0370', '0375']
@@ -113,11 +113,24 @@ export default function PanelDatosNexa({
               className="h-8 font-mono text-xs"
               value={pep}
               onChange={e => setPep(e.target.value)}
+              // Se limpia al salir del campo y no mientras se escribe, para no
+              // pelear con quien está tecleando los puntos.
+              onBlur={e => setPep(normalizarPepNexa(e.target.value))}
               placeholder="I790126035"
             />
+            {/* En los correos el PEP va con puntos y prefijo, y en el código
+                del documento va corrido. Sin decirlo, cada quien elige una
+                forma distinta y el código sale distinto. */}
+            <p className="text-[10px] leading-snug text-muted-foreground">
+              Cópialo del asunto del correo: <span className="font-mono">P.I.7901.25.081</span>{' '}
+              se guarda como <span className="font-mono font-medium">I790125081</span> — sin puntos
+              y con la letra pegada. Se limpia solo al salir del campo.
+            </p>
             {pepRaro && (
               <p className="text-[10px] text-amber-600">
-                Nexa usa una letra y nueve dígitos. Se guarda igual, por si este caso es distinto.
+                {/^\d+$/.test(pep.trim())
+                  ? 'Falta la letra del inicio: es la que Nexa pone según el tipo de proyecto (I en CJM51, L en CJM47).'
+                  : 'Nexa usa una letra y nueve dígitos. Se guarda igual, por si este caso es distinto.'}
               </p>
             )}
           </div>
