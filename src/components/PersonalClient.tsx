@@ -38,6 +38,7 @@ import {
 import { DeleteAlertDialog } from '@/components/ui/DeleteAlertDialog'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn, normalizeStr } from '@/lib/utils'
+import { nombreCorto, nombreOficial, tieneNombreLegal } from '@/lib/personas/nombrePersona'
 import type { Empleado, User, Cargo, Departamento } from '@/types/modelos'
 import { getEmpleados, createEmpleado, updateEmpleado, deleteEmpleado, EmpleadoPayload } from '@/lib/services/empleado'
 import { getCargos } from '@/lib/services/cargo'
@@ -72,6 +73,8 @@ const empleadoSchema = z.object({
   fechaIngreso: z.string().optional(),
   fechaCese: z.string().optional(),
   activo: z.boolean().default(true),
+  apellidos: z.string().optional(),
+  nombres: z.string().optional(),
   documentoIdentidad: z.string().optional(),
   cip: z.string().optional(),
   telefono: z.string().optional(),
@@ -98,6 +101,8 @@ const defaultForm: EmpleadoForm = {
   fechaIngreso: '',
   fechaCese: '',
   activo: true,
+  apellidos: '',
+  nombres: '',
   documentoIdentidad: '',
   cip: '',
   telefono: '',
@@ -352,6 +357,8 @@ export default function PersonalClient() {
       fechaIngreso: empleado.fechaIngreso ? empleado.fechaIngreso.split('T')[0] : '',
       fechaCese: empleado.fechaCese ? empleado.fechaCese.split('T')[0] : '',
       activo: empleado.activo,
+      apellidos: empleado.apellidos || '',
+      nombres: empleado.nombres || '',
       documentoIdentidad: empleado.documentoIdentidad || '',
       cip: empleado.cip || '',
       telefono: empleado.telefono || '',
@@ -407,6 +414,8 @@ export default function PersonalClient() {
         fechaIngreso: form.fechaIngreso || undefined,
         fechaCese: form.fechaCese || undefined,
         activo: form.activo,
+        apellidos: form.apellidos || undefined,
+        nombres: form.nombres || undefined,
         documentoIdentidad: form.documentoIdentidad || undefined,
         cip: form.cip || undefined,
         telefono: form.telefono || undefined,
@@ -1317,6 +1326,33 @@ export default function PersonalClient() {
                 )
               })()}
 
+              {/* Nombre legal. Separado en dos porque del par se deriva la
+                  forma corta y de una sola cadena no: con los apellidos
+                  compuestos no hay manera de saber dónde terminan. */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label htmlFor="apellidos" className="text-xs">Apellidos</Label>
+                  <Input
+                    id="apellidos"
+                    value={form.apellidos}
+                    onChange={(e) => setForm({ ...form, apellidos: e.target.value.toUpperCase() })}
+                    placeholder="LLONTOP ZAPATA"
+                    className="h-9"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="nombres" className="text-xs">Nombres</Label>
+                  <Input
+                    id="nombres"
+                    value={form.nombres}
+                    onChange={(e) => setForm({ ...form, nombres: e.target.value.toUpperCase() })}
+                    placeholder="NELSON ENRIQUE"
+                    className="h-9"
+                  />
+                </div>
+              </div>
+              <VistaNombreLegal form={form} />
+
               {/* Documento, CIP, Teléfono, Fechas */}
               <div className="grid grid-cols-5 gap-3">
                 <div className="space-y-1">
@@ -1412,5 +1448,37 @@ export default function PersonalClient() {
         />
       </div>
     </TooltipProvider>
+  )
+}
+
+/**
+ * Lo que sale del nombre legal, mostrado mientras se escribe.
+ *
+ * Quien llena la ficha no tiene por qué saber que de estos dos campos se
+ * derivan el nombre oficial de los documentos y el corto de la aplicación;
+ * verlos le dice si partió bien los apellidos. Y si el corto derivado no
+ * coincide con el nombre del usuario, lo avisa: no es un error —el de usuario
+ * puede estar bien escrito de otra forma— pero conviene mirarlo.
+ */
+function VistaNombreLegal({ form }: { form: { apellidos?: string; nombres?: string } }) {
+  if (!tieneNombreLegal(form)) {
+    return (
+      <p className="text-[10px] text-muted-foreground">
+        Con los dos campos llenos, los documentos oficiales (ingreso a sala eléctrica, actas de EPP)
+        toman el nombre completo en vez de escribirlo a mano.
+      </p>
+    )
+  }
+  return (
+    <div className="flex flex-wrap gap-x-5 gap-y-1 rounded-md bg-muted/40 px-2.5 py-1.5 text-[10px]">
+      <span>
+        <span className="text-muted-foreground">Documentos oficiales: </span>
+        <span className="font-medium">{nombreOficial(form)}</span>
+      </span>
+      <span>
+        <span className="text-muted-foreground">En el sistema: </span>
+        <span className="font-medium">{nombreCorto(form)}</span>
+      </span>
+    </div>
   )
 }

@@ -19,6 +19,10 @@ export interface EmpleadoPayload {
   fechaIngreso?: string
   fechaCese?: string
   activo?: boolean
+  /** Apellidos legales completos, ej. «LLONTOP ZAPATA». */
+  apellidos?: string
+  /** Nombres legales completos, ej. «NELSON ENRIQUE». */
+  nombres?: string
   documentoIdentidad?: string
   cip?: string
   telefono?: string

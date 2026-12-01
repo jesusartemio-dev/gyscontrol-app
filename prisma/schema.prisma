@@ -2276,6 +2276,17 @@ model Empleado {
   fechaIngreso         DateTime?
   fechaCese            DateTime?
   activo               Boolean              @default(true)
+  // El nombre legal, separado en dos para poder derivar las dos formas que
+  // usa la empresa. `User.name` es el nombre para mostrar ("NELSON LLONTOP")
+  // y sirve para toda la aplicación, pero los documentos oficiales —el
+  // ingreso a sala eléctrica de Nexa, las actas de EPP, los firmantes de la
+  // matriz— piden apellidos y nombres completos, que no estaban en ninguna
+  // parte. Van en dos campos y no en uno porque del par se deriva el corto
+  // (primer nombre + primer apellido) y de una sola cadena no: no hay forma
+  // de saber dónde terminan los apellidos cuando son compuestos
+  // ("DE LA CRUZ", "MAMANI VELASQUEZ").
+  apellidos            String?
+  nombres              String?
   documentoIdentidad   String?
   cip                  String? // número de colegiatura
   telefono             String?

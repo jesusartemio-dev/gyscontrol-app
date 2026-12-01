@@ -10,8 +10,20 @@ import { calcularCostosLaborales } from './costosLaborales'
 /**
  * Interface para empleado importado desde Excel
  */
+/**
+ * Una fila del Excel ya leída.
+ *
+ * Todo es opcional menos el email, que es por donde se empareja con el
+ * usuario. `undefined` significa «esa columna no venía en el archivo», y es
+ * una distinción que importa: el importador solo escribe los campos
+ * presentes, para que subir un Excel con dos columnas no borre lo demás.
+ */
 export interface EmpleadoImportado {
   email: string // Para vincular con usuario existente
+  /** Apellidos legales, ej. «LLONTOP ZAPATA». */
+  apellidos?: string
+  /** Nombres legales, ej. «NELSON ENRIQUE». */
+  nombres?: string
   cargo?: string // Nombre del cargo
   departamento?: string // Nombre del departamento
   sueldoPlanilla?: number
@@ -23,7 +35,8 @@ export interface EmpleadoImportado {
   telefono?: string
   direccion?: string
   observaciones?: string
-  activo: boolean
+  /** `undefined` cuando el archivo no trae la columna Estado. */
+  activo?: boolean
 }
 
 // Helper para redondear a 2 decimales
@@ -39,7 +52,13 @@ export function exportarEmpleadosAExcel(empleados: Empleado[]) {
     const costos = calcularCostosLaborales(e)
     return {
       'N°': index + 1,
-      'Apellidos y Nombres': e.user?.name || '',
+      // Dos columnas separadas, que son las que se vuelven a leer al
+      // importar. La de antes decía «Apellidos y Nombres» y traía el nombre
+      // corto del usuario, que no son apellidos y nombres: la etiqueta
+      // prometía un dato que el sistema no tenía.
+      'Apellidos': e.apellidos || '',
+      'Nombres': e.nombres || '',
+      'Nombre en el sistema': e.user?.name || '',
       'DNI': e.documentoIdentidad || '',
       'F. Ingreso': e.fechaIngreso ? new Date(e.fechaIngreso).toLocaleDateString('es-PE') : '',
       'Cargo': e.cargo?.nombre || '',
@@ -66,7 +85,9 @@ export function exportarEmpleadosAExcel(empleados: Empleado[]) {
 
   const columnWidths = [
     { wch: 4 },  // N°
-    { wch: 28 }, // Apellidos y Nombres
+    { wch: 22 }, // Apellidos
+    { wch: 22 }, // Nombres
+    { wch: 20 }, // Nombre en el sistema
     { wch: 10 }, // DNI
     { wch: 12 }, // F. Ingreso
     { wch: 18 }, // Cargo
@@ -104,7 +125,8 @@ export function generarPlantillaEmpleados() {
   const ejemplos = [
     {
       'Email': 'juan@empresa.com',
-      'Nombre': '(Se toma del usuario)',
+      'Apellidos': 'LLONTOP ZAPATA',
+      'Nombres': 'NELSON ENRIQUE',
       'DNI': '12345678',
       'Cargo': 'INGENIERO SENIOR A DE INGENIERÍA',
       'Departamento': 'PROYECTOS',
@@ -117,7 +139,8 @@ export function generarPlantillaEmpleados() {
     },
     {
       'Email': 'maria@empresa.com',
-      'Nombre': '(Se toma del usuario)',
+      'Apellidos': 'APAZA ARPASI',
+      'Nombres': 'MARIA DEL CARMEN',
       'DNI': '87654321',
       'Cargo': 'TÉCNICO SEMI SENIOR B DE CONSTRUCCION',
       'Departamento': 'SGI',
@@ -283,9 +306,13 @@ export async function leerEmpleadosDesdeExcel(file: File): Promise<EmpleadoImpor
       throw new Error(`Fila ${index + 2}: El email es obligatorio`)
     }
 
+    // Sin columna Estado se deja `undefined`, no `true`: un archivo que no
+    // habla del estado no tiene por qué reactivar a los cesados.
     const estadoRaw = getColumn(row, 'Estado', 'estado', 'ESTADO', 'Activo', 'activo')
-    const estadoStr = typeof estadoRaw === 'string' ? normalizeStr(estadoRaw) : 'activo'
-    const activo = estadoStr === 'activo' || estadoStr === 'si' || estadoStr === 'sí' || estadoStr === 'true' || estadoStr === '1'
+    const estadoStr = typeof estadoRaw === 'string' ? normalizeStr(estadoRaw) : undefined
+    const activo = estadoStr === undefined
+      ? undefined
+      : estadoStr === 'activo' || estadoStr === 'si' || estadoStr === 'sí' || estadoStr === 'true' || estadoStr === '1'
 
     // Parse fecha ingreso
     let fechaIngreso: string | undefined
@@ -315,6 +342,8 @@ export async function leerEmpleadosDesdeExcel(file: File): Promise<EmpleadoImpor
     const asignacionFamiliar = getColumn(row, 'Asig. Familiar', 'Asig.Familiar', 'AsigFamiliar', 'Asignacion Familiar', 'Asignación Familiar', 'AsignacionFamiliar', 'asignacion_familiar', 'ASIG. FAMILIAR', 'Asig Familiar')
     const emo = getColumn(row, 'EMO', 'emo', 'Emo', 'E.M.O.', 'ExamenMedico')
     const dni = getColumn(row, 'DNI', 'dni', 'Documento Identidad', 'DocumentoIdentidad', 'documento_identidad', 'Documento', 'DOC')
+    const apellidos = getColumn(row, 'Apellidos', 'apellidos', 'APELLIDOS', 'Apellido', 'Apellidos Paterno y Materno')
+    const nombres = getColumn(row, 'Nombres', 'nombres', 'NOMBRES', 'Nombre', 'nombre')
     const telefono = getColumn(row, 'Teléfono', 'Telefono', 'telefono', 'TELEFONO', 'Tel', 'Celular', 'celular')
     const direccion = getColumn(row, 'Dirección', 'Direccion', 'direccion', 'DIRECCION', 'Domicilio')
     const observaciones = getColumn(row, 'Observaciones', 'observaciones', 'OBSERVACIONES', 'Notas', 'Comentarios')
@@ -328,6 +357,8 @@ export async function leerEmpleadosDesdeExcel(file: File): Promise<EmpleadoImpor
       asignacionFamiliar: asignacionFamiliar ? parseFloat(String(asignacionFamiliar)) || undefined : undefined,
       emo: emo ? parseFloat(String(emo)) || undefined : undefined,
       fechaIngreso,
+      apellidos: apellidos ? String(apellidos).trim().toUpperCase() || undefined : undefined,
+      nombres: nombres ? String(nombres).trim().toUpperCase() || undefined : undefined,
       documentoIdentidad: dni ? String(dni).trim() || undefined : undefined,
       telefono: telefono ? String(telefono).trim() || undefined : undefined,
       direccion: direccion ? String(direccion).trim() || undefined : undefined,

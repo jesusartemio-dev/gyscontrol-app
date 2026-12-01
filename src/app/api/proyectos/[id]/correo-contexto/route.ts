@@ -6,6 +6,7 @@ import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import { nombreOficial, tieneNombreLegal } from '@/lib/personas/nombrePersona'
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -34,7 +35,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
             user: {
               select: {
                 name: true,
-                empleado: { select: { documentoIdentidad: true } },
+                empleado: { select: { documentoIdentidad: true, apellidos: true, nombres: true } },
               },
             },
           },
@@ -93,7 +94,12 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       })
       .map(n => ({
         userId: n.userId!,
+        // El corto para elegir a la persona en pantalla y el oficial para la
+        // tabla que ve Nexa. Sin nombre legal cargado, el oficial cae al
+        // corto: queda incompleto pero identifica a quién se refiere.
         nombre: n.user!.name!,
+        nombreOficial: nombreOficial(n.user!.empleado, n.user!.name),
+        tieneNombreLegal: tieneNombreLegal(n.user!.empleado),
         cargo: n.cargoLabel,
         empresa: n.empresaOverride ?? 'GYS CONTROL INDUSTRIAL',
         dni: n.user!.empleado?.documentoIdentidad ?? null,

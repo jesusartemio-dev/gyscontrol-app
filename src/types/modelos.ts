@@ -542,6 +542,10 @@ export interface Empleado {
   fechaIngreso?: string
   fechaCese?: string
   activo: boolean
+  /** Apellidos legales; `user.name` sigue siendo el nombre para mostrar. */
+  apellidos?: string | null
+  /** Nombres legales completos. */
+  nombres?: string | null
   documentoIdentidad?: string
   cip?: string
   telefono?: string

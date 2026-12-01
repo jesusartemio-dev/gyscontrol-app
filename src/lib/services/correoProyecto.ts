@@ -13,6 +13,10 @@ export interface PersonaProyecto {
   userId: string
   /** `User.name`, que es la forma corta: «NELSON LLONTOP». */
   nombre: string
+  /** Apellidos y nombres completos, que es lo que va en la tabla de Nexa. */
+  nombreOficial: string
+  /** Si el nombre legal está cargado; si no, `nombreOficial` es el corto. */
+  tieneNombreLegal: boolean
   /** `ProyectoOrgNodo.cargoLabel` — el del proyecto, no el de planilla. */
   cargo: string
   empresa: string

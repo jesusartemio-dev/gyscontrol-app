@@ -62,6 +62,8 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     if (body.fechaIngreso !== undefined) updateData.fechaIngreso = body.fechaIngreso ? new Date(body.fechaIngreso) : null
     if (body.fechaCese !== undefined) updateData.fechaCese = body.fechaCese ? new Date(body.fechaCese) : null
     if (body.activo !== undefined) updateData.activo = body.activo
+    if (body.apellidos !== undefined) updateData.apellidos = body.apellidos?.trim() || null
+    if (body.nombres !== undefined) updateData.nombres = body.nombres?.trim() || null
     if (body.documentoIdentidad !== undefined) updateData.documentoIdentidad = body.documentoIdentidad
     if (body.cip !== undefined) updateData.cip = body.cip || null
     if (body.telefono !== undefined) updateData.telefono = body.telefono

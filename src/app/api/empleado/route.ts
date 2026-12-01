@@ -77,6 +77,8 @@ export async function POST(req: Request) {
         fechaIngreso: body.fechaIngreso ? new Date(body.fechaIngreso) : null,
         fechaCese: body.fechaCese ? new Date(body.fechaCese) : null,
         activo: body.activo ?? true,
+        apellidos: body.apellidos?.trim() || null,
+        nombres: body.nombres?.trim() || null,
         documentoIdentidad: body.documentoIdentidad,
         cip: body.cip || null,
         telefono: body.telefono,

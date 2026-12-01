@@ -1,21 +1,10 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
-
-interface EmpleadoImportado {
-  email: string
-  cargo?: string
-  departamento?: string
-  sueldoPlanilla?: number
-  sueldoHonorarios?: number
-  asignacionFamiliar?: number
-  emo?: number
-  fechaIngreso?: string
-  documentoIdentidad?: string
-  telefono?: string
-  direccion?: string
-  observaciones?: string
-  activo: boolean
-}
+// El mismo tipo que produce el lector del Excel. Acá había una copia a mano
+// que ya se había quedado atrás: marcaba `activo` como obligatorio, que es
+// justo la diferencia que hacía que un archivo sin columna Estado reactivara
+// a los cesados.
+import type { EmpleadoImportado } from '@/lib/utils/empleadoExcel'
 
 export async function POST(request: Request) {
   try {
@@ -59,7 +48,7 @@ export async function POST(request: Request) {
         }
 
         // Buscar cargo por nombre (case insensitive)
-        let cargoId: string | null = null
+        let cargoId: string | undefined
         if (emp.cargo) {
           const cargo = cargos.find(c =>
             c.nombre.toLowerCase() === emp.cargo!.toLowerCase()
@@ -72,7 +61,7 @@ export async function POST(request: Request) {
         }
 
         // Buscar departamento por nombre (case insensitive)
-        let departamentoId: string | null = null
+        let departamentoId: string | undefined
         if (emp.departamento) {
           const depto = departamentos.find(d =>
             d.nombre.toLowerCase() === emp.departamento!.toLowerCase()
@@ -89,19 +78,27 @@ export async function POST(request: Request) {
           where: { userId: usuario.id }
         })
 
+        // Solo los campos que el archivo trae. Antes se armaba el objeto
+        // completo y lo ausente iba como `null`, así que subir un Excel con
+        // dos columnas le borraba a cada fila el teléfono, la dirección, las
+        // observaciones y el sueldo, y reactivaba a los cesados. Prisma
+        // ignora las claves `undefined`, así que dejarlas fuera deja el dato
+        // como estaba. Es el mismo criterio del PUT de /api/empleado/[id].
         const dataEmpleado = {
-          cargoId,
-          departamentoId,
-          sueldoPlanilla: emp.sueldoPlanilla || null,
-          sueldoHonorarios: emp.sueldoHonorarios || null,
-          asignacionFamiliar: emp.asignacionFamiliar ?? 0,
-          emo: emp.emo ?? 25,
-          fechaIngreso: emp.fechaIngreso ? new Date(emp.fechaIngreso) : null,
-          documentoIdentidad: emp.documentoIdentidad?.trim() || null,
-          telefono: emp.telefono?.trim() || null,
-          direccion: emp.direccion?.trim() || null,
-          observaciones: emp.observaciones?.trim() || null,
-          activo: emp.activo ?? true
+          ...(cargoId !== undefined && { cargoId }),
+          ...(departamentoId !== undefined && { departamentoId }),
+          ...(emp.apellidos !== undefined && { apellidos: emp.apellidos.trim() || null }),
+          ...(emp.nombres !== undefined && { nombres: emp.nombres.trim() || null }),
+          ...(emp.sueldoPlanilla !== undefined && { sueldoPlanilla: emp.sueldoPlanilla || null }),
+          ...(emp.sueldoHonorarios !== undefined && { sueldoHonorarios: emp.sueldoHonorarios || null }),
+          ...(emp.asignacionFamiliar !== undefined && { asignacionFamiliar: emp.asignacionFamiliar }),
+          ...(emp.emo !== undefined && { emo: emp.emo }),
+          ...(emp.fechaIngreso !== undefined && { fechaIngreso: new Date(emp.fechaIngreso) }),
+          ...(emp.documentoIdentidad !== undefined && { documentoIdentidad: emp.documentoIdentidad.trim() || null }),
+          ...(emp.telefono !== undefined && { telefono: emp.telefono.trim() || null }),
+          ...(emp.direccion !== undefined && { direccion: emp.direccion.trim() || null }),
+          ...(emp.observaciones !== undefined && { observaciones: emp.observaciones.trim() || null }),
+          ...(emp.activo !== undefined && { activo: emp.activo }),
         }
 
         if (empleadoExiste) {
@@ -112,10 +109,12 @@ export async function POST(request: Request) {
           })
           resultados.actualizados++
         } else {
-          // Crear nuevo empleado
+          // Al crear sí hacen falta los valores por defecto del modelo: una
+          // ficha nueva sin estado se da por activa, que es lo esperable.
           await prisma.empleado.create({
             data: {
               userId: usuario.id,
+              activo: emp.activo ?? true,
               ...dataEmpleado
             }
           })

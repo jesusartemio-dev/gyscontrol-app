@@ -11,6 +11,7 @@
  * DNI cargado. Lo que falte se escribe acá y el aviso de arriba dice cuánto
  * falta, en vez de dejar que el correo salga con huecos.
  */
+import Link from 'next/link'
 import { Plus, Trash2, TriangleAlert, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -32,20 +33,21 @@ export default function PanelIngresoSala({ datos, onCambio, personalProyecto }: 
   const setPersona = (i: number, campo: keyof PersonaIngreso, valor: string) =>
     set('personal', datos.personal.map((p, j) => (j === i ? { ...p, [campo]: valor } : p)))
 
-  const marcada = (nombre: string) => datos.personal.some(p => p.nombre === nombre)
+  const marcada = (p: PersonaProyecto) => datos.personal.some(x => x.nombre === p.nombreOficial)
 
   const alternar = (p: PersonaProyecto) => {
-    if (marcada(p.nombre)) {
-      set('personal', datos.personal.filter(x => x.nombre !== p.nombre))
+    if (marcada(p)) {
+      set('personal', datos.personal.filter(x => x.nombre !== p.nombreOficial))
       return
     }
     set('personal', [
       ...datos.personal,
-      { empresa: p.empresa, dni: p.dni ?? '', nombre: p.nombre, cargo: p.cargo },
+      { empresa: p.empresa, dni: p.dni ?? '', nombre: p.nombreOficial, cargo: p.cargo },
     ])
   }
 
   const sinDni = datos.personal.filter(p => !p.dni.trim()).length
+  const sinNombreLegal = personalProyecto.filter(p => marcada(p) && !p.tieneNombreLegal).length
 
   return (
     <div className="space-y-4">
@@ -110,14 +112,18 @@ export default function PanelIngresoSala({ datos, onCambio, personalProyecto }: 
                 type="button"
                 onClick={() => alternar(p)}
                 className={`rounded-full border px-2 py-0.5 text-[10px] ${
-                  marcada(p.nombre)
+                  marcada(p)
                     ? 'border-sky-300 bg-sky-50 text-sky-700'
                     : 'text-muted-foreground hover:bg-muted'
                 }`}
-                title={`${p.cargo}${p.dni ? ` · DNI ${p.dni}` : ' · sin DNI cargado'}`}
+                title={[
+                  p.cargo,
+                  p.dni ? `DNI ${p.dni}` : 'sin DNI cargado',
+                  p.tieneNombreLegal ? p.nombreOficial : 'sin apellidos y nombres en RRHH',
+                ].join(' · ')}
               >
                 {p.nombre}
-                {!p.dni && <span className="ml-1 text-amber-600">·</span>}
+                {(!p.dni || !p.tieneNombreLegal) && <span className="ml-1 text-amber-600">·</span>}
               </button>
             ))}
           </div>
@@ -165,6 +171,21 @@ export default function PanelIngresoSala({ datos, onCambio, personalProyecto }: 
             <span className="flex items-center gap-1 text-[10px] text-amber-700">
               <TriangleAlert className="h-3 w-3" />
               {sinDni === 1 ? 'Falta un DNI' : `Faltan ${sinDni} DNI`} — complétalo o Nexa no autoriza el ingreso
+            </span>
+          )}
+          {/* Si en RRHH no están los apellidos y nombres, lo que se precargó
+              es el nombre corto. Se puede corregir acá, pero mejor cargarlo
+              una vez en la ficha que reescribirlo en cada correo. */}
+          {sinNombreLegal > 0 && (
+            <span className="flex items-center gap-1 text-[10px] text-amber-700">
+              <TriangleAlert className="h-3 w-3" />
+              {sinNombreLegal === 1
+                ? 'Uno va con el nombre corto'
+                : `${sinNombreLegal} van con el nombre corto`}
+              {' — '}
+              <Link href="/rrhh/personal" className="underline">
+                cárgale apellidos y nombres en RRHH
+              </Link>
             </span>
           )}
         </div>
