@@ -42,13 +42,21 @@ export interface PlantillaCorreo {
   usaDocumentos: boolean
 }
 
-/** `P.I.7901.25.081 // OC: 4520202459 // NOMBRE // Asunto` */
+/** `P.I.7901.25.081 // OC: 4520202459 // CJM52 // NOMBRE // Asunto` */
 export function asuntoDe(plantilla: PlantillaCorreo, d: DatosCorreo): string {
   const partes: string[] = []
   // El PEP va con puntos en el asunto aunque en el código vaya corrido: así
-  // lo escribe Nexa y así lo buscan en su bandeja.
+  // lo escribe Nexa y así lo buscan en su bandeja. Va primero para que el
+  // asunto abra igual que todos los que ya se les mandó.
   if (d.pep) partes.push(pepConPuntos(d.pep))
   if (d.oc) partes.push(`OC: ${d.oc}`)
+  // El código interno va pegado al nombre del proyecto, que es lo que
+  // identifica: sirve para encontrar el correo en la bandeja propia sin
+  // estorbarle al cliente, que busca por PEP y por OC.
+  //
+  // Algunos proyectos tienen el código interno cargado en `codigoPEP` a falta
+  // del PEP real de Nexa; ahí repetirlo solo haría el asunto más largo.
+  if (d.proyectoCodigo && d.proyectoCodigo !== d.pep) partes.push(d.proyectoCodigo)
   partes.push(d.proyectoNombre)
   const sufijo = plantilla.sufijoAsunto(d)
   if (sufijo) partes.push(sufijo)

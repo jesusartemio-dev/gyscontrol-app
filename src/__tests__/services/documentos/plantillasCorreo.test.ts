@@ -33,16 +33,30 @@ describe('asuntoDe', () => {
     const plantilla = plantillaPorId('valorizacion')!
     const asunto = asuntoDe(plantilla, { ...CJM51, detalle: '2 — actualizada' })
     expect(asunto).toBe(
-      'P.I.7901.25.081 // OC: 4520202459 // SISTEMA DE EXTRACCION DE TANQUES CABEZAS // Valorización 2',
+      'P.I.7901.25.081 // OC: 4520202459 // CJM51 // SISTEMA DE EXTRACCION DE TANQUES CABEZAS // Valorización 2',
     )
+  })
+
+  it('el código interno va después de la OC y antes del nombre', () => {
+    // El cliente busca por PEP y por OC, así que esos van primero; el código
+    // interno viaja pegado al nombre, que es lo que identifica al proyecto.
+    const asunto = asuntoDe(plantillaPorId('rfi')!, CJM51)
+    expect(asunto.indexOf('OC: 4520202459')).toBeLessThan(asunto.indexOf('CJM51'))
+    expect(asunto.indexOf('CJM51')).toBeLessThan(asunto.indexOf('SISTEMA DE EXTRACCION'))
+  })
+
+  it('no repite el código cuando está cargado como si fuera el PEP', () => {
+    // Hay proyectos con `codigoPEP = "CJM51"` a falta del PEP real de Nexa.
+    const asunto = asuntoDe(plantillaPorId('rfi')!, { ...CJM51, pep: 'CJM51' })
+    expect(asunto).toBe('CJM51 // OC: 4520202459 // SISTEMA DE EXTRACCION DE TANQUES CABEZAS // RFI')
   })
 
   it('omite el PEP y la OC cuando el proyecto no los tiene', () => {
     const plantilla = plantillaPorId('rfi')!
     const asunto = asuntoDe(plantilla, {
-      ...CJM51, pep: null, oc: null, proyectoNombre: 'PROYECTO SIN DATOS DE NEXA',
+      ...CJM51, pep: null, oc: null, proyectoCodigo: 'CJM47', proyectoNombre: 'PROYECTO SIN DATOS DE NEXA',
     })
-    expect(asunto).toBe('PROYECTO SIN DATOS DE NEXA // RFI')
+    expect(asunto).toBe('CJM47 // PROYECTO SIN DATOS DE NEXA // RFI')
   })
 
   it('un solo documento nombra el documento en el asunto', () => {
