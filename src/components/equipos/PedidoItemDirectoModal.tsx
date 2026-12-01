@@ -26,6 +26,7 @@ import {
   Package,
   Plus,
   PackagePlus,
+  ArrowLeft,
 } from 'lucide-react'
 import { cn, normalizeStr } from '@/lib/utils'
 
@@ -46,11 +47,13 @@ interface Props {
   onClose: () => void
   pedidoId: string
   onCreated: () => void
+  /** 'libre' abre directo el formulario de ítem suelto (sin lista ni catálogo). */
+  modo?: 'catalogo' | 'libre'
 }
 
 type RightPanel = 'empty' | 'catalogo' | 'nuevo'
 
-export function PedidoItemDirectoModal({ open, onClose, pedidoId, onCreated }: Props) {
+export function PedidoItemDirectoModal({ open, onClose, pedidoId, onCreated, modo = 'catalogo' }: Props) {
   const [submitting, setSubmitting] = useState(false)
 
   const [catalogoItems, setCatalogoItems] = useState<CatalogoEquipo[]>([])
@@ -74,7 +77,8 @@ export function PedidoItemDirectoModal({ open, onClose, pedidoId, onCreated }: P
   const [tiempoEntrega, setTiempoEntrega] = useState('')
   const [tiempoEntregaDias, setTiempoEntregaDias] = useState<number | null>(null)
   const [comentario, setComentario] = useState('')
-  const [agregarAlCatalogo, setAgregarAlCatalogo] = useState(true)
+  // Desmarcado: un ítem suelto de un pedido no tiene por qué ensuciar el catálogo central.
+  const [agregarAlCatalogo, setAgregarAlCatalogo] = useState(false)
   const [catalogoEquipoId, setCatalogoEquipoId] = useState<string | null>(null)
 
   useEffect(() => {
@@ -93,7 +97,14 @@ export function PedidoItemDirectoModal({ open, onClose, pedidoId, onCreated }: P
       ])
       if (catRes.ok) setCategorias(await catRes.json())
       if (uniRes.ok) setUnidades(await uniRes.json())
-      if (eqRes.ok) setCatalogoItems(await eqRes.json())
+      if (eqRes.ok) {
+        const items: CatalogoEquipo[] = await eqRes.json()
+        setCatalogoItems(items)
+        // Ítem libre: directo al formulario (el código TEMP se numera con el catálogo ya cargado).
+        if (modo === 'libre') handleNuevo(items)
+      } else if (modo === 'libre') {
+        handleNuevo([])
+      }
     } catch {
       toast.error('Error al cargar datos')
     } finally {
@@ -117,7 +128,7 @@ export function PedidoItemDirectoModal({ open, onClose, pedidoId, onCreated }: P
     setTiempoEntrega('')
     setTiempoEntregaDias(null)
     setComentario('')
-    setAgregarAlCatalogo(true)
+    setAgregarAlCatalogo(false)
     setCatalogoEquipoId(null)
   }
 
@@ -153,11 +164,11 @@ export function PedidoItemDirectoModal({ open, onClose, pedidoId, onCreated }: P
     setRightPanel('catalogo')
   }
 
-  const handleNuevo = () => {
+  const handleNuevo = (items: CatalogoEquipo[] = catalogoItems) => {
     const today = new Date()
     const yyyymmdd = today.toISOString().slice(0, 10).replace(/-/g, '')
     const prefix = `TEMP-${yyyymmdd}`
-    const existingTemp = catalogoItems.filter(eq => eq.codigo.startsWith(prefix)).length
+    const existingTemp = items.filter(eq => eq.codigo.startsWith(prefix)).length
     const correlativo = String(existingTemp + 1).padStart(3, '0')
     setCodigo(`${prefix}-${correlativo}`)
     setSelectedCatalogo(null)
@@ -264,15 +275,16 @@ export function PedidoItemDirectoModal({ open, onClose, pedidoId, onCreated }: P
       <DialogContent className="max-w-3xl p-0 overflow-hidden gap-0">
         <DialogHeader className="px-5 py-3.5 border-b">
           <DialogTitle className="flex items-center gap-2 text-sm font-semibold">
-            <Plus className="h-4 w-4 text-blue-600" />
-            Item de Catálogo
+            {modo === 'libre' ? <PackagePlus className="h-4 w-4 text-amber-600" /> : <Plus className="h-4 w-4 text-blue-600" />}
+            {modo === 'libre' ? 'Item libre (no está en lista ni catálogo)' : 'Item de Catálogo'}
           </DialogTitle>
         </DialogHeader>
 
-        <div className="grid grid-cols-[290px,1fr] divide-x" style={{ height: 540 }}>
+        {/* En el celular se ve una columna a la vez: la lista, o el formulario. */}
+        <div className="grid grid-cols-1 sm:grid-cols-[290px,1fr] sm:divide-x h-[75vh] sm:h-[540px]">
 
           {/* LEFT — search + category + list */}
-          <div className="flex flex-col min-h-0">
+          <div className={cn('flex-col min-h-0', rightPanel === 'empty' ? 'flex' : 'hidden sm:flex')}>
             <div className="p-2.5 border-b space-y-2">
               <div className="relative">
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
@@ -354,23 +366,37 @@ export function PedidoItemDirectoModal({ open, onClose, pedidoId, onCreated }: P
 
             <div className="p-2 border-t bg-gray-50/50">
               <button
-                onClick={handleNuevo}
+                onClick={() => handleNuevo()}
                 className={cn(
-                  'w-full flex items-center gap-2 px-2.5 py-2 rounded-md text-xs transition-colors hover:bg-blue-50',
+                  'w-full flex items-center gap-2 px-2.5 py-2 rounded-md text-xs font-medium transition-colors border border-dashed border-amber-300',
                   rightPanel === 'nuevo'
-                    ? 'bg-blue-50 text-blue-700 font-medium'
-                    : 'text-muted-foreground hover:text-blue-600'
+                    ? 'bg-amber-50 text-amber-800'
+                    : 'text-amber-700 hover:bg-amber-50'
                 )}
               >
                 <PackagePlus className="h-3.5 w-3.5 shrink-0" />
-                No está en el catálogo — Crear nuevo
+                No está en el catálogo — Item libre
               </button>
             </div>
           </div>
 
           {/* RIGHT — detail + form */}
-          <div className="flex flex-col overflow-y-auto">
-            {rightPanel === 'empty' && (
+          <div className={cn('flex-col overflow-y-auto min-h-0', rightPanel === 'empty' ? 'hidden sm:flex' : 'flex')}>
+            {rightPanel !== 'empty' && (
+              <button
+                type="button"
+                onClick={() => { setRightPanel('empty'); setSelectedCatalogo(null) }}
+                className="sm:hidden flex items-center gap-1 px-4 pt-3 text-xs text-blue-600"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" /> Buscar en el catálogo
+              </button>
+            )}
+            {rightPanel === 'empty' && loadingCatalogo && modo === 'libre' && (
+              <div className="flex items-center justify-center h-full">
+                <Loader2 className="h-5 w-5 animate-spin text-amber-500" />
+              </div>
+            )}
+            {rightPanel === 'empty' && !(loadingCatalogo && modo === 'libre') && (
               <div className="flex flex-col items-center justify-center h-full text-center px-6">
                 <div className="h-14 w-14 rounded-full bg-gray-100 flex items-center justify-center mb-3">
                   <Package className="h-7 w-7 text-gray-300" />
@@ -419,15 +445,16 @@ export function PedidoItemDirectoModal({ open, onClose, pedidoId, onCreated }: P
 
             {rightPanel === 'nuevo' && (
               <div className="p-4 space-y-4">
-                <div className="flex items-center gap-2 px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg">
-                  <PackagePlus className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                <div className="flex items-start gap-2 px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg">
+                  <PackagePlus className="h-3.5 w-3.5 text-amber-600 shrink-0 mt-0.5" />
                   <p className="text-[11px] text-amber-700">
-                    Código temporal: <span className="font-mono font-bold">{codigo}</span>
+                    Ítem libre: entra solo a este pedido, sin lista. Código temporal{' '}
+                    <span className="font-mono font-bold">{codigo}</span>
                   </p>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="col-span-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="sm:col-span-2">
                     <Label className="text-[10px] text-muted-foreground">Descripción *</Label>
                     <Input
                       value={descripcion}
@@ -460,7 +487,7 @@ export function PedidoItemDirectoModal({ open, onClose, pedidoId, onCreated }: P
                       </SelectContent>
                     </Select>
                   </div>
-                  <div className="col-span-2">
+                  <div className="sm:col-span-2">
                     <Label className="text-[10px] text-muted-foreground">Categoría</Label>
                     <Select
                       value={categoriaId}
@@ -493,7 +520,7 @@ export function PedidoItemDirectoModal({ open, onClose, pedidoId, onCreated }: P
                     onCheckedChange={(v) => setAgregarAlCatalogo(v === true)}
                   />
                   <label htmlFor="agregarCatalogo" className="text-[10px] text-muted-foreground cursor-pointer">
-                    Agregar este equipo al catálogo central
+                    Agregar también al catálogo central (solo si se va a volver a pedir; requiere categoría)
                   </label>
                 </div>
 

@@ -149,6 +149,7 @@ export default function ProjectPedidoDetailPage({ params }: PageProps) {
   const [pedidoId, setPedidoId] = useState('')
   const [showEditModal, setShowEditModal] = useState(false)
   const [showItemDirectoModal, setShowItemDirectoModal] = useState(false)
+  const [modoItemDirecto, setModoItemDirecto] = useState<'catalogo' | 'libre'>('catalogo')
   const [showHistory, setShowHistory] = useState(false)
   // Vista de ítems: 'compacta' (campo: qué es, cuánto pedido/llegó y cuándo; sin
   // costos ni acciones) o 'completa'. Se recuerda; la primera vez, en celular arranca compacta.
@@ -1106,7 +1107,7 @@ export default function ProjectPedidoDetailPage({ params }: PageProps) {
                         variant="outline"
                         size="sm"
                         className="h-6 text-[10px] gap-1"
-                        onClick={() => setShowItemDirectoModal(true)}
+                        onClick={() => { setModoItemDirecto('catalogo'); setShowItemDirectoModal(true) }}
                         disabled={!tieneRol(session, ['admin', 'gerente', 'logistico', 'coordinador_logistico', 'gestor', 'coordinador', 'proyectos'])}
                       >
                         + Item de Catálogo
@@ -1116,6 +1117,31 @@ export default function ProjectPedidoDetailPage({ params }: PageProps) {
                   {!tieneRol(session, ['admin', 'gerente', 'logistico', 'coordinador_logistico', 'gestor', 'coordinador', 'proyectos']) && (
                     <TooltipContent>
                       <p className="text-xs">No tienes permiso para agregar ítems directos</p>
+                    </TooltipContent>
+                  )}
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-6 text-[10px] gap-1 border-amber-300 text-amber-700 hover:bg-amber-50"
+                        onClick={() => { setModoItemDirecto('libre'); setShowItemDirectoModal(true) }}
+                        disabled={!tieneRol(session, ['admin', 'gerente', 'logistico', 'coordinador_logistico', 'gestor', 'coordinador', 'proyectos'])}
+                      >
+                        + Item libre
+                      </Button>
+                    </span>
+                  </TooltipTrigger>
+                  {!tieneRol(session, ['admin', 'gerente', 'logistico', 'coordinador_logistico', 'gestor', 'coordinador', 'proyectos']) && (
+                    <TooltipContent>
+                      <p className="text-xs">No tienes permiso para agregar ítems directos</p>
+                    </TooltipContent>
+                  )}
+                  {tieneRol(session, ['admin', 'gerente', 'logistico', 'coordinador_logistico', 'gestor', 'coordinador', 'proyectos']) && (
+                    <TooltipContent>
+                      <p className="text-xs">Algo que no está en ninguna lista ni en el catálogo</p>
                     </TooltipContent>
                   )}
                 </Tooltip>
@@ -1472,6 +1498,7 @@ export default function ProjectPedidoDetailPage({ params }: PageProps) {
         open={showItemDirectoModal}
         onClose={() => setShowItemDirectoModal(false)}
         pedidoId={pedidoId}
+        modo={modoItemDirecto}
         onCreated={async () => {
           // Refresh pedido data
           const pedidoData = await getPedidoEquipoById(pedidoId)
