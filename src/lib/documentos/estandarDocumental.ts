@@ -31,8 +31,36 @@ export {
   type EstandarCliente,
 } from '@/lib/matrizComunicacion/codigoDocumentoAsistente'
 
-/** Las cuatro áreas que Nexa tiene asignadas a GYS en Cajamarquilla, según el Excel. */
-export const AREAS_NEXA = ['0240', '0250', '0370', '0375']
+/**
+ * Las áreas/secciones de Cajamarquilla con las que GYS ya trabajó.
+ *
+ * No es el catálogo de Nexa —el Excel de codificaciones no lo trae, solo dice
+ * «áreas usadas por GYS en Cajamarquilla: 0240, 0250, 0370, 0375»—, así que
+ * la lista está abierta y el campo admite cualquier valor. A esas cuatro se
+ * suman 0040 y 0050, que no están en el Excel pero sí en códigos ya emitidos
+ * (`MX-586654-1GYS-0040COR0001-R0` en CJM49 y `MX-L758856552-3GYS-0050COR0001-R0`
+ * en CJM47): dejarlas fuera escondía las que esos dos proyectos usan.
+ *
+ * Los dos últimos dígitos parecen ser la sección de planta —0375 es el
+ * «OVERHAUL DE TORRE DE ENFRIAMIENTO SECC. 75» de CJM50—, pero el nombre de
+ * cada una lo tiene que confirmar Nexa; por eso `nombre` va vacío en vez de
+ * inventado, y la UI muestra solo el número hasta que haya uno.
+ */
+export const AREAS_NEXA: Array<{ codigo: string; nombre?: string }> = [
+  { codigo: '0040' },
+  { codigo: '0050' },
+  { codigo: '0240' },
+  { codigo: '0250' },
+  { codigo: '0370' },
+  { codigo: '0375' },
+]
+
+/** El área siempre va a 4 dígitos en el código: `50` guardado a mano es `0050`. */
+export function normalizarAreaNexa(area: string): string {
+  const limpio = (area ?? '').trim()
+  if (!limpio || !/^\d{1,4}$/.test(limpio)) return limpio
+  return limpio.padStart(4, '0')
+}
 
 // ─── Disciplinas ──────────────────────────────────────────────────────────
 

@@ -14,8 +14,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import type { Proyecto } from '@/types'
 import { ETAPAS_SUGERIDAS, OTRA_ETAPA } from '@/lib/config/etapasProyecto'
 import {
-  AREAS_NEXA, detectarEstandarCliente, normalizarPepNexa, validarFormatoPepNexa,
+  AREAS_NEXA, detectarEstandarCliente, normalizarAreaNexa, normalizarPepNexa,
+  validarFormatoPepNexa,
 } from '@/lib/documentos/estandarDocumental'
+
+/** Valor del Select que abre el campo de área como texto libre. */
+const OTRA_AREA = '__otra__'
 
 interface Props {
   proyecto: Proyecto
@@ -56,6 +60,9 @@ export default function SeccionIdentificacionDocumental({ proyecto, onUpdateProy
     codigoPEP: '',
     areaSeccion: '',
   })
+  // Un área que no está entre las conocidas se edita como texto libre: la
+  // lista son las que GYS ya usó, no el catálogo completo de Nexa.
+  const [areaLibre, setAreaLibre] = useState(false)
 
   const etapaEsSugerida = ETAPAS_SUGERIDAS.includes(form.etapa)
   // El formato del PEP y las áreas de abajo son de Nexa; para otros clientes
@@ -65,13 +72,18 @@ export default function SeccionIdentificacionDocumental({ proyecto, onUpdateProy
 
   function startEditing() {
     const etapaActual = proyecto.etapa || ''
+    // CJM47 y CJM49 tienen el área guardada como "50" y "40"; el código las
+    // emite como 0050 y 0040. Se normaliza al abrir para que el selector las
+    // reconozca y no parezcan áreas distintas de las que ya se usaron.
+    const areaActual = normalizarAreaNexa(proyecto.areaSeccion || '')
     setForm({
       sede: proyecto.sede || '',
       etapa: etapaActual && !ETAPAS_SUGERIDAS.includes(etapaActual) ? OTRA_ETAPA : etapaActual,
       etapaLibre: etapaActual && !ETAPAS_SUGERIDAS.includes(etapaActual) ? etapaActual : '',
       codigoPEP: proyecto.codigoPEP || '',
-      areaSeccion: proyecto.areaSeccion || '',
+      areaSeccion: areaActual,
     })
+    setAreaLibre(!!areaActual && !AREAS_NEXA.some(a => a.codigo === areaActual))
     setEditing(true)
   }
 
@@ -226,23 +238,41 @@ export default function SeccionIdentificacionDocumental({ proyecto, onUpdateProy
                   </div>
                   <div>
                     <Label className="text-xs">Área/Sección</Label>
-                    <Input value={form.areaSeccion} onChange={e => setForm({ ...form, areaSeccion: e.target.value })} placeholder="ej: 0240" className="h-8 text-sm mt-1 font-mono" />
-                    {esNexa && (
-                      <div className="flex flex-wrap items-center gap-1 mt-1">
-                        <span className="text-[10px] text-muted-foreground">Asignadas a GYS:</span>
-                        {AREAS_NEXA.map(a => (
-                          <button
-                            key={a}
-                            type="button"
-                            onClick={() => setForm(f => ({ ...f, areaSeccion: a }))}
-                            className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${
-                              form.areaSeccion === a ? 'border-blue-300 bg-blue-50 text-blue-700' : 'text-muted-foreground hover:bg-muted'
-                            }`}
-                          >
-                            {a}
-                          </button>
-                        ))}
-                      </div>
+                    {esNexa && !areaLibre ? (
+                      <>
+                        <Select
+                          value={form.areaSeccion || undefined}
+                          onValueChange={v => {
+                            if (v === OTRA_AREA) { setAreaLibre(true); setForm(f => ({ ...f, areaSeccion: '' })) }
+                            else setForm(f => ({ ...f, areaSeccion: v }))
+                          }}
+                        >
+                          <SelectTrigger className="h-8 text-sm mt-1 w-full min-w-0"><SelectValue placeholder="Selecciona..." /></SelectTrigger>
+                          <SelectContent>
+                            {AREAS_NEXA.map(a => (
+                              <SelectItem key={a.codigo} value={a.codigo}>
+                                <span className="font-mono">{a.codigo}</span>
+                                {a.nombre && <span className="text-muted-foreground"> — {a.nombre}</span>}
+                              </SelectItem>
+                            ))}
+                            <SelectItem value={OTRA_AREA}>Otra…</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        {/* La lista son las que GYS ya usó, no el catálogo de
+                            Nexa: decirlo evita que alguien dé por sentado que
+                            si su área no está, está mal. */}
+                        <p className="text-[10px] leading-snug text-muted-foreground mt-1">
+                          Las que GYS ya usó en Cajamarquilla. Si la de este proyecto no está, elige «Otra…».
+                        </p>
+                      </>
+                    ) : (
+                      <Input
+                        value={form.areaSeccion}
+                        onChange={e => setForm({ ...form, areaSeccion: e.target.value })}
+                        onBlur={e => esNexa && setForm(f => ({ ...f, areaSeccion: normalizarAreaNexa(e.target.value) }))}
+                        placeholder="ej: 0240"
+                        className="h-8 text-sm mt-1 font-mono"
+                      />
                     )}
                   </div>
                   {/* Quien edita esto suele venir de ver un código mal compuesto
