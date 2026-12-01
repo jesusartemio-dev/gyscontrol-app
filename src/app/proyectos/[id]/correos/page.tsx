@@ -136,16 +136,27 @@ export default function CorreosPage({ params }: { params: Promise<{ id: string }
    */
   const abrirEnGmail = async () => {
     if (!destinatarios.length) { toast.error('Marca al menos un destinatario'); return }
-    // La copia se lanza y la ventana se abre en el mismo gesto del clic: si
-    // se esperara a que termine, el navegador bloquearía la pestaña.
-    const copiando = copiarCuerpo()
-    window.open(enlaceGmail({ para: destinatarios, cc: enCopia, asunto }), '_blank')
+
+    // Copiar primero y abrir después, no al revés: el navegador rechaza
+    // escribir en el portapapeles si la página perdió el foco, y la pestaña
+    // nueva se lo lleva. Al clic le quedan segundos de validez, así que
+    // esperar a que termine la copia no hace que bloqueen la pestaña.
+    let copiado = true
     try {
-      await copiando
-      toast.success('Gmail abierto con tu firma — pega el cuerpo con Ctrl+V')
+      await copiarCuerpo()
     } catch {
-      toast.error('Gmail abierto, pero no se pudo copiar el cuerpo: usa el botón Copiar')
+      copiado = false
     }
+
+    // Si la copia falló, se abre con el cuerpo escrito. Sin firma, pero con
+    // el texto: dejarlo vacío sería mandarlo a escribirlo todo de nuevo.
+    window.open(
+      enlaceGmail({ para: destinatarios, cc: enCopia, asunto, cuerpo: copiado ? undefined : cuerpo }),
+      '_blank',
+    )
+
+    if (copiado) toast.success('Gmail abierto con tu firma — pega el cuerpo con Ctrl+V')
+    else toast.warning('No se pudo copiar: Gmail se abrió con el texto puesto, pero sin firma')
   }
 
   return (
