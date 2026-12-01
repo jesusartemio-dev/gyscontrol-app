@@ -4510,11 +4510,15 @@ model PagoTerceroDia {
   fecha          DateTime     @db.Date
   /** true = se pagó con la jornada sin aprobar (por asistencia). */
   provisional    Boolean      @default(false)
+  /** Ítem de la hoja que paga este día. Al borrar el ítem, el día se libera. */
+  gastoLineaId   String?
   createdAt      DateTime     @default(now())
   hojaDeGastos   HojaDeGastos @relation(fields: [hojaDeGastosId], references: [id], onDelete: Cascade)
+  gastoLinea     GastoLinea?  @relation(fields: [gastoLineaId], references: [id], onDelete: Cascade)
 
   @@unique([usuarioId, proyectoId, fecha])
   @@index([hojaDeGastosId])
+  @@index([gastoLineaId])
   @@map("pago_tercero_dia")
 }
 
@@ -4620,6 +4624,7 @@ model GastoLinea {
   gastoComprobante          GastoComprobante?          @relation(fields: [gastoComprobanteId], references: [id])
   requerimientoMaterialItem RequerimientoMaterialItem? @relation("GastoLineaItemRequerimiento", fields: [requerimientoMaterialItemId], references: [id], onDelete: SetNull)
   adjuntos                  GastoAdjunto[]
+  pagoTerceroDias           PagoTerceroDia[]
 
   @@index([hojaDeGastosId])
   @@index([gastoComprobanteId])

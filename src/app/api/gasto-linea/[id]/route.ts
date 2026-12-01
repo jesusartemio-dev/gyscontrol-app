@@ -130,7 +130,36 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
       return NextResponse.json({ error: 'No se pueden eliminar líneas en este estado' }, { status: 400 })
     }
 
-    await prisma.gastoLinea.delete({ where: { id } })
+    // Si el ítem paga días de terceros, al borrarlo esos días se liberan para
+    // volver a pagarse: sus filas de pago_tercero_dia caen por cascade y las
+    // horas que esta hoja liquidó esos días vuelven a quedar sin liquidar.
+    await prisma.$transaction(async (tx) => {
+      const diasLinea = await tx.pagoTerceroDia.findMany({
+        where: { gastoLineaId: id },
+        select: { usuarioId: true, fecha: true },
+      })
+
+      await tx.gastoLinea.delete({ where: { id } })
+
+      for (const d of diasLinea) {
+        // Otro ítem de la misma hoja puede seguir pagando a esa persona ese
+        // día (p. ej. otro proyecto): entonces sus horas siguen liquidadas.
+        const sigue = await tx.pagoTerceroDia.count({
+          where: { hojaDeGastosId: existing.hojaDeGastosId, usuarioId: d.usuarioId, fecha: d.fecha },
+        })
+        if (sigue > 0) continue
+        const desde = d.fecha
+        const hasta = new Date(d.fecha.getTime() + 24 * 3_600_000)
+        await tx.registroHoras.updateMany({
+          where: {
+            liquidadoEnHojaId: existing.hojaDeGastosId,
+            usuarioId: d.usuarioId,
+            fechaTrabajo: { gte: desde, lt: hasta },
+          },
+          data: { liquidadoEnHojaId: null },
+        })
+      }
+    })
 
     // Recalcular montoGastado
     const totalResult = await prisma.gastoLinea.aggregate({

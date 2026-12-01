@@ -260,7 +260,7 @@ export async function POST(req: Request) {
               `Honorarios ${primero.nombre} — ${primero.proyectoCodigo} — ${fechas.map(formatFechaCorta).join(', ')} ` +
                 `(${totalDias}d) — Adjuntar Recibo por Honorarios`) + notaProvisional + notaOficina
 
-          await tx.gastoLinea.create({
+          const linea = await tx.gastoLinea.create({
             data: {
               hojaDeGastosId: creada.id,
               categoriaGastoId: catHonorarios.id,
@@ -285,6 +285,7 @@ export async function POST(req: Request) {
           await tx.pagoTerceroDia.createMany({
             data: dias.map((d) => ({
               hojaDeGastosId: creada.id,
+              gastoLineaId: linea.id,
               usuarioId: d.usuarioId,
               proyectoId: d.proyectoId,
               fecha: new Date(d.fecha),
@@ -295,7 +296,7 @@ export async function POST(req: Request) {
         }
 
         for (const m of manuales) {
-          await tx.gastoLinea.create({
+          const lineaManual = await tx.gastoLinea.create({
             data: {
               hojaDeGastosId: creada.id,
               categoriaGastoId: catHonorarios.id,
@@ -313,7 +314,7 @@ export async function POST(req: Request) {
           // jornada de esa persona ese día y proyecto, no se vuelve a pagar.
           if (m.proyectoId) {
             await tx.pagoTerceroDia.createMany({
-              data: [{ hojaDeGastosId: creada.id, usuarioId: m.usuarioId, proyectoId: m.proyectoId, fecha: new Date(m.fecha), provisional: false }],
+              data: [{ hojaDeGastosId: creada.id, gastoLineaId: lineaManual.id, usuarioId: m.usuarioId, proyectoId: m.proyectoId, fecha: new Date(m.fecha), provisional: false }],
               skipDuplicates: true,
             })
           }
