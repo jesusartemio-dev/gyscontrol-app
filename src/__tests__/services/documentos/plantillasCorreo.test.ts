@@ -4,7 +4,7 @@
  */
 import {
   PLANTILLAS_CORREO, asuntoDe, cuerpoHtmlParaPegar, pepConPuntos, plantillaPorId,
-  enlaceGmail, enlaceMailto, type DatosCorreo,
+  enlaceGmail, type DatosCorreo,
 } from '@/lib/documentos/plantillasCorreo'
 
 const CJM51: DatosCorreo = {
@@ -163,13 +163,13 @@ describe('enlaces', () => {
     cuerpo: 'Estimado César,\n\nTexto del correo.',
   }
 
-  it('mailto lleva destinatarios, copia, asunto y cuerpo', () => {
-    const url = enlaceMailto(args)
-    expect(url.startsWith('mailto:cesar@nexaresources.com?')).toBe(true)
+  it('lleva destinatarios, copia, asunto y cuerpo', () => {
+    const url = enlaceGmail(args)
     expect(url).toContain('cc=heber%40gyscontrol.com%2Cnelson%40gyscontrol.com')
-    // Los espacios como %20 y no como +, que algunos clientes muestran literal.
-    expect(url).not.toContain('+')
-    expect(decodeURIComponent(url)).toContain('Estimado César,')
+    // Los espacios viajan como `+`, que es lo normal en una query y lo que
+    // Gmail decodifica; por eso se lee con URLSearchParams y no a mano.
+    const body = new URL(url).searchParams.get('body')
+    expect(body).toContain('Estimado César,')
   })
 
   it('el de Gmail abre la ventana de redacción', () => {

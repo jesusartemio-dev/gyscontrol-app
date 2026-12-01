@@ -24,8 +24,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ETIQUETA_GRUPO, GRUPOS, type GrupoEntregable } from '@/lib/documentos/estandarDocumental'
 import {
-  PLANTILLAS_CORREO, asuntoDe, cuerpoHtmlParaPegar, enlaceGmail, enlaceMailto,
-  type DatosCorreo,
+  PLANTILLAS_CORREO, asuntoDe, cuerpoHtmlParaPegar, enlaceGmail, type DatosCorreo,
 } from '@/lib/documentos/plantillasCorreo'
 import { getEntregables, type Entregable } from '@/lib/services/entregables'
 import { getContextoCorreo, type ContextoCorreo } from '@/lib/services/correoProyecto'
@@ -352,24 +351,29 @@ export default function CorreosPage({ params }: { params: Promise<{ id: string }
                 {cuerpo}
               </pre>
 
-              {/* Ni mailto ni el enlace de Gmail pueden llevar archivos, así
-                  que el cuerpo lista los códigos y los adjuntos se arrastran
-                  en el cliente de correo. */}
+              {/* El enlace de Gmail no puede llevar archivos, así que el
+                  cuerpo lista los códigos y los adjuntos se arrastran allá. */}
               <p className="text-[10px] leading-snug text-muted-foreground">
-                Gmail se abre con los destinatarios, el asunto y <strong>tu firma</strong>; el cuerpo
-                queda copiado para pegarlo con Ctrl+V. Los archivos se adjuntan ahí antes de enviar.
+                Los dos abren una pestaña de Gmail: el primero con <strong>tu firma</strong> y el
+                cuerpo copiado para pegarlo con Ctrl+V, el segundo con el cuerpo ya escrito pero
+                sin firma. Los archivos se adjuntan allá antes de enviar.
               </p>
 
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" onClick={abrirEnGmail}>
                   <ExternalLink className="mr-1 h-3.5 w-3.5" /> Abrir en Gmail y copiar
                 </Button>
+                {/* La otra mitad del trato: el cuerpo ya puesto, pero Gmail
+                    no pone la firma cuando la URL trae `body`. Antes esto era
+                    un `mailto:`, que le pide a Windows el programa de correo
+                    de escritorio y termina en una página de elegir aplicación
+                    cuando no hay ninguno. */}
                 <Button
                   variant="outline" size="sm"
-                  onClick={() => abrir(enlaceMailto({ para: destinatarios, cc: enCopia, asunto, cuerpo }))}
-                  title="Lleva el cuerpo ya escrito, pero sin la firma"
+                  onClick={() => abrir(enlaceGmail({ para: destinatarios, cc: enCopia, asunto, cuerpo }))}
+                  title="Abre Gmail con el cuerpo escrito; la firma hay que ponerla a mano"
                 >
-                  <Mail className="mr-1 h-3.5 w-3.5" /> Abrir en mi correo
+                  <Mail className="mr-1 h-3.5 w-3.5" /> Abrir con el texto puesto
                 </Button>
                 <Button variant="outline" size="sm" onClick={copiar}>
                   <Copy className="mr-1 h-3.5 w-3.5" /> Copiar todo

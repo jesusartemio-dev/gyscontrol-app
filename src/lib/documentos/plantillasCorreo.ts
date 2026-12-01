@@ -222,26 +222,6 @@ function primerNumero(texto?: string): string | null {
 }
 
 /**
- * El enlace `mailto:` que abre el correo ya escrito.
- *
- * No adjunta archivos — `mailto:` no puede—, por eso el cuerpo lista los
- * códigos: quien recibe sabe qué le están mandando y quien firma solo tiene
- * que arrastrar los archivos antes de darle enviar.
- */
-export function enlaceMailto(args: {
-  para: string[]
-  cc?: string[]
-  asunto: string
-  cuerpo: string
-}): string {
-  const q = new URLSearchParams()
-  if (args.cc?.length) q.set('cc', args.cc.join(','))
-  q.set('subject', args.asunto)
-  q.set('body', args.cuerpo)
-  return `mailto:${args.para.join(',')}?${q.toString().replace(/\+/g, '%20')}`
-}
-
-/**
  * El mismo correo, abierto directo en la ventana de redacción de Gmail.
  *
  * `view=cm` es lo que abre el redactor. Iba también con `fs=1`, que es el
