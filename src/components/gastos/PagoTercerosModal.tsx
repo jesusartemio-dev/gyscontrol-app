@@ -196,7 +196,8 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
         // Provisionales y días de oficina se pagan por el marcaje: marcados solo
         // si tienen ingreso y salida.
         const porMarcaje = l.provisional || l.tipoDia === 'oficina'
-        const incluido = !porMarcaje || (l.estadoAsistencia === 'completo' && !l.mismoDiaEn)
+        // Ya cobra ese día en otro proyecto: nunca sale marcado.
+        const incluido = !l.mismoDiaEn && (!porMarcaje || l.estadoAsistencia === 'completo')
         return { ...l, incluido, incluidoPorDefecto: incluido, monto: l.subtotal }
       })
       setLineas(editables)

@@ -68,9 +68,11 @@ export interface LineaPagoTercero {
   jornadaEstado: string | null
   supervisorNombre: string | null
   /**
-   * Solo provisionales: la persona YA tiene un día ese mismo día en otro
-   * proyecto (aprobado o provisional) → este sería un segundo día completo por
-   * la misma fecha. Sale sin marcar, con aviso. Valor = código de ese proyecto.
+   * La persona YA cobra ese mismo día en otro proyecto → esto sería pagar dos
+   * veces la misma fecha. Provisionales: si hay otro día ese día (aprobado o
+   * provisional). Aprobados: si las horas de todos sus proyectos ese día suman
+   * más de una jornada (se marca el de menos horas). Sale sin marcar, con
+   * aviso. Valor = código del proyecto que sí se paga.
    */
   mismoDiaEn: string | null
   /**
@@ -412,8 +414,26 @@ export async function calcularGruposPagoTerceros(
   // proyecto (horas aprobadas, u otra jornada sin aprobar), el provisional extra
   // se marca `mismoDiaEn` y sale sin marcar. Entre provisionales se prefiere la
   // jornada ya cerrada (pendiente, con horas) y luego la de más horas marcadas.
-  const conDiaAprobado = new Map<string, string>() // usuario::fecha → proyecto
-  for (const g of grupos.values()) conDiaAprobado.set(`${g.usuarioId}::${g.fecha}`, g.proyectoCodigo)
+  // Horas aprobadas en varios proyectos el mismo día: si suman más de una
+  // jornada, no es un día repartido sino el mismo día cargado dos veces (p. ej.
+  // la tarea automática del QR en un proyecto + la jornada real cargada luego
+  // en otro). Se queda el proyecto con más horas; los demás salen sin marcar
+  // con aviso. Si suman una jornada o menos (5 h + 4.5 h), se pagan ambos.
+  const aprobadosPorDia = new Map<string, Grupo[]>()
+  for (const g of grupos.values()) {
+    const k = `${g.usuarioId}::${g.fecha}`
+    if (!aprobadosPorDia.has(k)) aprobadosPorDia.set(k, [])
+    aprobadosPorDia.get(k)!.push(g)
+  }
+  const conDiaAprobado = new Map<string, string>() // usuario::fecha → proyecto principal
+  for (const [k, lista] of aprobadosPorDia) {
+    lista.sort((a, b) => b.horas - a.horas)
+    conDiaAprobado.set(k, lista[0].proyectoCodigo)
+    const totalHoras = lista.reduce((s, g) => s + g.horas, 0)
+    if (lista.length > 1 && horasDia > 0 && totalHoras > horasDia + 0.01) {
+      lista.slice(1).forEach((g) => { g.mismoDiaEn = lista[0].proyectoCodigo })
+    }
+  }
   const porPersonaDia = new Map<string, Grupo[]>()
   for (const p of provisionales.values()) {
     const k = `${p.usuarioId}::${p.fecha}`
