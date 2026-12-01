@@ -16,6 +16,7 @@ import Link from 'next/link'
 import { AlertCircle, Check, Pencil } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { describirAreaNexa } from '@/lib/documentos/estandarDocumental'
 
 interface Props {
   proyectoId: string
@@ -49,6 +50,11 @@ export default function PanelDatosNexa({
               <Dato etiqueta="Etapa" valor={etapa} pista="FEL1 a FEL3 o E&C" />
               <Dato etiqueta="Área" valor={areaSeccion} pista="4 dígitos, ej. 0240" />
             </div>
+            {/* El número solo no dice dónde se trabaja, y es lo que va impreso
+                en cada código del proyecto. */}
+            {describirAreaNexa(areaSeccion) && (
+              <p className="text-[11px] text-muted-foreground">{describirAreaNexa(areaSeccion)}</p>
+            )}
             {avisos.map((a, i) => (
               <p key={i} className="text-xs text-amber-800">{a}</p>
             ))}

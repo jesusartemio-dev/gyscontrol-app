@@ -9,13 +9,15 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import {
+  Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue,
+} from '@/components/ui/select'
 
 import type { Proyecto } from '@/types'
 import { ETAPAS_SUGERIDAS, OTRA_ETAPA } from '@/lib/config/etapasProyecto'
 import {
-  AREAS_NEXA, detectarEstandarCliente, normalizarAreaNexa, normalizarPepNexa,
-  validarFormatoPepNexa,
+  AREAS_NEXA, PLANTAS_NEXA, areaNexaPorCodigo, describirAreaNexa,
+  detectarEstandarCliente, normalizarAreaNexa, normalizarPepNexa, validarFormatoPepNexa,
 } from '@/lib/documentos/estandarDocumental'
 
 /** Valor del Select que abre el campo de área como texto libre. */
@@ -181,6 +183,14 @@ export default function SeccionIdentificacionDocumental({ proyecto, onUpdateProy
                   <div>
                     <div className="text-xs text-muted-foreground">Área/Sección</div>
                     <div className="font-medium">{proyecto.areaSeccion || '—'}</div>
+                    {/* El número solo no dice dónde se trabaja; 0375 es la casa
+                        de celdas 3, que es el «SECC. 75» del nombre del
+                        proyecto. */}
+                    {describirAreaNexa(proyecto.areaSeccion) && (
+                      <div className="text-[10px] leading-snug text-muted-foreground">
+                        {describirAreaNexa(proyecto.areaSeccion)}
+                      </div>
+                    )}
                   </div>
                 </div>
               ) : (
@@ -239,40 +249,62 @@ export default function SeccionIdentificacionDocumental({ proyecto, onUpdateProy
                   <div>
                     <Label className="text-xs">Área/Sección</Label>
                     {esNexa && !areaLibre ? (
-                      <>
-                        <Select
-                          value={form.areaSeccion || undefined}
-                          onValueChange={v => {
-                            if (v === OTRA_AREA) { setAreaLibre(true); setForm(f => ({ ...f, areaSeccion: '' })) }
-                            else setForm(f => ({ ...f, areaSeccion: v }))
-                          }}
-                        >
-                          <SelectTrigger className="h-8 text-sm mt-1 w-full min-w-0"><SelectValue placeholder="Selecciona..." /></SelectTrigger>
-                          <SelectContent>
-                            {AREAS_NEXA.map(a => (
-                              <SelectItem key={a.codigo} value={a.codigo}>
-                                <span className="font-mono">{a.codigo}</span>
-                                {a.nombre && <span className="text-muted-foreground"> — {a.nombre}</span>}
-                              </SelectItem>
-                            ))}
-                            <SelectItem value={OTRA_AREA}>Otra…</SelectItem>
-                          </SelectContent>
-                        </Select>
-                        {/* La lista son las que GYS ya usó, no el catálogo de
-                            Nexa: decirlo evita que alguien dé por sentado que
-                            si su área no está, está mal. */}
-                        <p className="text-[10px] leading-snug text-muted-foreground mt-1">
-                          Las que GYS ya usó en Cajamarquilla. Si la de este proyecto no está, elige «Otra…».
-                        </p>
-                      </>
+                      <Select
+                        value={form.areaSeccion || undefined}
+                        onValueChange={v => {
+                          if (v === OTRA_AREA) { setAreaLibre(true); setForm(f => ({ ...f, areaSeccion: '' })) }
+                          else setForm(f => ({ ...f, areaSeccion: v }))
+                        }}
+                      >
+                        <SelectTrigger className="h-8 text-sm mt-1 w-full min-w-0">
+                          <SelectValue placeholder="Selecciona..." />
+                        </SelectTrigger>
+                        {/* Son 60 secciones: agrupadas por planta se recorren
+                            por donde queda el trabajo, no leyendo la lista
+                            entera. Tecleando el número también salta. */}
+                        <SelectContent className="max-h-80">
+                          {PLANTAS_NEXA.map(planta => (
+                            <SelectGroup key={planta}>
+                              <SelectLabel className="text-[10px] uppercase tracking-wide">{planta}</SelectLabel>
+                              {AREAS_NEXA.filter(a => a.area === planta).map(a => (
+                                <SelectItem key={a.codigo} value={a.codigo}>
+                                  <span className="font-mono">{a.codigo}</span>
+                                  <span className="text-muted-foreground"> — {a.seccion}</span>
+                                </SelectItem>
+                              ))}
+                            </SelectGroup>
+                          ))}
+                          <SelectItem value={OTRA_AREA}>Otra…</SelectItem>
+                        </SelectContent>
+                      </Select>
                     ) : (
-                      <Input
-                        value={form.areaSeccion}
-                        onChange={e => setForm({ ...form, areaSeccion: e.target.value })}
-                        onBlur={e => esNexa && setForm(f => ({ ...f, areaSeccion: normalizarAreaNexa(e.target.value) }))}
-                        placeholder="ej: 0240"
-                        className="h-8 text-sm mt-1 font-mono"
-                      />
+                      <>
+                        <Input
+                          value={form.areaSeccion}
+                          onChange={e => setForm({ ...form, areaSeccion: e.target.value })}
+                          onBlur={e => esNexa && setForm(f => ({ ...f, areaSeccion: normalizarAreaNexa(e.target.value) }))}
+                          placeholder="ej: 0240"
+                          className="h-8 text-sm mt-1 font-mono"
+                        />
+                        {esNexa && (
+                          <button
+                            type="button"
+                            className="text-[10px] text-blue-600 hover:underline mt-1"
+                            onClick={() => { setAreaLibre(false); setForm(f => ({ ...f, areaSeccion: '' })) }}
+                          >
+                            Elegir del catálogo de Nexa
+                          </button>
+                        )}
+                      </>
+                    )}
+                    {/* Un código fuera del catálogo se emite igual, pero avisar
+                        acá es más barato que enterarse cuando Nexa devuelve el
+                        documento. CJM47 (0050) y CJM49 (0040) ya salieron así. */}
+                    {esNexa && form.areaSeccion.trim() !== '' && !areaNexaPorCodigo(form.areaSeccion) && (
+                      <p className="text-[10px] text-amber-600 mt-1">
+                        {form.areaSeccion} no está en el catálogo de Nexa. Se guarda igual, pero conviene
+                        confirmarlo: ese número va impreso en cada código del proyecto.
+                      </p>
                     )}
                   </div>
                   {/* Quien edita esto suele venir de ver un código mal compuesto
