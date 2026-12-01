@@ -450,7 +450,9 @@ export default function GastoLineaTable({
                     {formatDate(linea.fecha)}
                   </td>
                   <td className="p-2">
-                    <span className="text-xs line-clamp-1">{linea.descripcion}</span>
+                    {/* Completa, en varias líneas: en pagos a terceros la descripción
+                        lleva las fechas pagadas y es lo que hay que revisar. */}
+                    <span className="text-xs whitespace-normal break-words">{linea.descripcion}</span>
                     {linea.proveedorNombre && (
                       <span className="text-[10px] text-muted-foreground block">{linea.proveedorNombre}</span>
                     )}

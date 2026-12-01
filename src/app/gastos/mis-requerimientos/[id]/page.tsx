@@ -768,7 +768,7 @@ export default function RequerimientoDetailPage({ params }: { params: Promise<{ 
   const showSeccionPagos = estaEnSeccion
 
   return (
-    <div className="container mx-auto p-4 sm:p-6 space-y-4 max-w-4xl">
+    <div className="container mx-auto p-4 sm:p-6 space-y-4 max-w-6xl">
       {/* Header */}
       <div className="flex items-center gap-2 flex-wrap">
         <Button variant="ghost" size="sm" onClick={() => router.back()}>
