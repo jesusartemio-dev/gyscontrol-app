@@ -72,6 +72,40 @@ describe('cuerpos', () => {
     expect(cuerpo).toContain('Ing. Jesús Mamani Velásquez')
   })
 
+  it('lista el código antes del título, con los dos puntos alineados', () => {
+    // El código va primero porque es lo que el cliente busca en su bandeja, y
+    // porque así las descripciones arrancan todas en la misma columna.
+    const cuerpo = plantillaPorId('aprobacion')!.cuerpo({
+      ...CJM51,
+      documentos: [
+        { codigo: 'DW-I790126035-3GYS-0375ELE0001-RD', titulo: 'Soporte de Tablero HDPE-CONDUIT', tipo: 'DW' },
+        { codigo: 'DW-I790126035-3GYS-0375ELE0002-RD', titulo: 'Bandejas FRP y Soportes - Zona Torre', tipo: 'DW' },
+      ],
+    })
+    expect(cuerpo).toContain('• DW-I790126035-3GYS-0375ELE0001-RD  :  Soporte de Tablero HDPE-CONDUIT')
+    const columnas = cuerpo
+      .split('\n')
+      .filter(l => l.includes('  :  '))
+      .map(l => l.indexOf('  :  '))
+    expect(new Set(columnas).size).toBe(1)
+  })
+
+  it('alinea aunque un documento no tenga código', () => {
+    const cuerpo = plantillaPorId('aprobacion')!.cuerpo({
+      ...CJM51,
+      documentos: [
+        { codigo: 'DW-I790126035-3GYS-0375ELE0001-RD', titulo: 'Con código', tipo: 'DW' },
+        { codigo: null, titulo: 'Sin código todavía', tipo: 'DW' },
+      ],
+    })
+    const columnas = cuerpo
+      .split('\n')
+      .filter(l => l.includes('  :  '))
+      .map(l => l.indexOf('  :  '))
+    expect(new Set(columnas).size).toBe(1)
+    expect(cuerpo).toContain('(sin código)')
+  })
+
   it('el de valorización incluye la OC, como en el correo real', () => {
     const cuerpo = plantillaPorId('valorizacion')!.cuerpo({
       ...CJM51,

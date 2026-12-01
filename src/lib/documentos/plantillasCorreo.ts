@@ -68,19 +68,22 @@ const firma = (d: DatosCorreo) =>
   `Quedamos atentos a cualquier consulta.\n\nUn cordial saludo,${d.remitente ? `\n${d.remitente}` : ''}`
 
 /**
- * La lista de códigos con su título, alineada en dos columnas como en los
- * correos reales. `extra` son líneas que no son entregables —la orden de
- * compra, por ejemplo— y entran en el mismo cálculo de ancho para que los
- * dos puntos queden en la misma columna.
+ * La lista de documentos: el código primero y la descripción después, como se
+ * escriben los correos reales. El código es lo que el cliente busca en su
+ * bandeja, y además todos los de un envío miden casi lo mismo, así que
+ * ponerlo a la izquierda deja los dos puntos alineados solos.
+ *
+ * `extra` son líneas que no son entregables —la orden de compra, por
+ * ejemplo— y entran en el mismo cálculo de ancho para que no desalineen.
  */
 function listaDocumentos(d: DatosCorreo, extra: Array<[string, string]> = []): string {
   const filas: Array<[string, string]> = [
-    ...d.documentos.map(x => [x.titulo, x.codigo ?? '(sin código)'] as [string, string]),
+    ...d.documentos.map(x => [x.codigo ?? '(sin código)', x.titulo] as [string, string]),
     ...extra,
   ]
   if (!filas.length) return '  (marca los documentos que van en el envío)'
-  const ancho = Math.max(...filas.map(([titulo]) => titulo.length))
-  return filas.map(([titulo, valor]) => `  • ${titulo.padEnd(ancho)}  :  ${valor}`).join('\n')
+  const ancho = Math.max(...filas.map(([clave]) => clave.length))
+  return filas.map(([clave, texto]) => `  • ${clave.padEnd(ancho)}  :  ${texto}`).join('\n')
 }
 
 export const PLANTILLAS_CORREO: PlantillaCorreo[] = [
@@ -120,7 +123,7 @@ De acuerdo al avance del servicio procedo con el envío de la valorización${
       primerNumero(d.detalle) ? ` ${primerNumero(d.detalle)}` : ''
     }. El sustento se encuentra respaldado en los documentos adjuntos:
 
-${listaDocumentos(d, d.oc ? [['Orden de compra', `OC ${d.oc}`]] : [])}
+${listaDocumentos(d, d.oc ? [[`OC ${d.oc}`, 'Orden de compra']] : [])}
 ${d.detalle && !/^\s*\d+\s*$/.test(d.detalle) ? `\n${d.detalle}\n` : ''}
 Agradecido por su atención, quedo atento al proceso de validación para la emisión de HES correspondiente.
 
