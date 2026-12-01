@@ -3,8 +3,8 @@
  * se parezca a lo que ya se manda.
  */
 import {
-  PLANTILLAS_CORREO, asuntoDe, pepConPuntos, plantillaPorId, enlaceGmail, enlaceMailto,
-  type DatosCorreo,
+  PLANTILLAS_CORREO, asuntoDe, cuerpoHtmlParaPegar, pepConPuntos, plantillaPorId,
+  enlaceGmail, enlaceMailto, type DatosCorreo,
 } from '@/lib/documentos/plantillasCorreo'
 
 const CJM51: DatosCorreo = {
@@ -181,6 +181,44 @@ describe('enlaces', () => {
 
   it('no pide pantalla completa: el redactor va dentro del Gmail de siempre', () => {
     expect(enlaceGmail(args)).not.toContain('fs=1')
+  })
+
+  it('sin cuerpo no manda body, que es lo que deja a Gmail poner la firma', () => {
+    const url = enlaceGmail({ para: args.para, cc: args.cc, asunto: args.asunto })
+    expect(url).not.toContain('body=')
+    // Lo demás sigue yendo: lo único que se cede es el cuerpo.
+    expect(decodeURIComponent(url)).toContain('cesar@nexaresources.com')
+    expect(decodeURIComponent(url)).toContain('RFI')
+  })
+})
+
+describe('cuerpoHtmlParaPegar', () => {
+  const cuerpo = plantillaPorId('aprobacion')!.cuerpo({
+    ...CJM51,
+    documentos: [
+      { codigo: 'DW-I790126035-3GYS-0375ELE0001-RD', titulo: 'Soporte de Tablero HDPE-CONDUIT', tipo: 'DW' },
+      { codigo: 'DW-I790126035-3GYS-0375ELE0003-RD', titulo: 'Tubería HDPE', tipo: 'DW' },
+    ],
+  })
+
+  it('pone el código en negrita y suelta el relleno de alineación', () => {
+    const html = cuerpoHtmlParaPegar(cuerpo)
+    expect(html).toContain('• <strong>DW-I790126035-3GYS-0375ELE0001-RD</strong>: Soporte de Tablero HDPE-CONDUIT')
+    // En la fuente proporcional de Gmail los espacios no alinean nada.
+    expect(html).not.toContain('   :  ')
+  })
+
+  it('conserva el resto del texto y los saltos de línea', () => {
+    const html = cuerpoHtmlParaPegar(cuerpo)
+    expect(html).toContain('Estimado César,')
+    expect(html).toContain('revisión y/o aprobación')
+    expect(html).toContain('<br>')
+  })
+
+  it('escapa el HTML en vez de dejarlo interpretar', () => {
+    const html = cuerpoHtmlParaPegar('Plano <b>falso</b> & cía')
+    expect(html).toContain('&lt;b&gt;falso&lt;/b&gt;')
+    expect(html).toContain('&amp;')
   })
 })
 

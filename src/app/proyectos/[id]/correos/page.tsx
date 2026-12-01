@@ -24,7 +24,8 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ETIQUETA_GRUPO, GRUPOS, type GrupoEntregable } from '@/lib/documentos/estandarDocumental'
 import {
-  PLANTILLAS_CORREO, asuntoDe, enlaceGmail, enlaceMailto, type DatosCorreo,
+  PLANTILLAS_CORREO, asuntoDe, cuerpoHtmlParaPegar, enlaceGmail, enlaceMailto,
+  type DatosCorreo,
 } from '@/lib/documentos/plantillasCorreo'
 import { getEntregables, type Entregable } from '@/lib/services/entregables'
 import { getContextoCorreo, type ContextoCorreo } from '@/lib/services/correoProyecto'
@@ -109,6 +110,42 @@ export default function CorreosPage({ params }: { params: Promise<{ id: string }
       toast.success('Copiado — listo para pegar en el correo')
     } catch {
       toast.error('No se pudo copiar')
+    }
+  }
+
+  /**
+   * Copia el cuerpo con formato, para pegarlo con Ctrl+V. Va en HTML y en
+   * texto plano a la vez: el que pegue decide cuál usa, y donde no haya
+   * `ClipboardItem` queda al menos el texto.
+   */
+  const copiarCuerpo = async () => {
+    const plano = new Blob([cuerpo], { type: 'text/plain' })
+    const html = new Blob([cuerpoHtmlParaPegar(cuerpo)], { type: 'text/html' })
+    if (typeof ClipboardItem === 'undefined') {
+      await navigator.clipboard.writeText(cuerpo)
+      return
+    }
+    await navigator.clipboard.write([
+      new ClipboardItem({ 'text/plain': plano, 'text/html': html }),
+    ])
+  }
+
+  /**
+   * Gmail solo pone la firma del usuario cuando abre el redactor vacío, así
+   * que se abre sin cuerpo y el texto viaja en el portapapeles. Un Ctrl+V
+   * cuesta menos que perder la firma o escribirla a mano en texto plano.
+   */
+  const abrirEnGmail = async () => {
+    if (!destinatarios.length) { toast.error('Marca al menos un destinatario'); return }
+    // La copia se lanza y la ventana se abre en el mismo gesto del clic: si
+    // se esperara a que termine, el navegador bloquearía la pestaña.
+    const copiando = copiarCuerpo()
+    window.open(enlaceGmail({ para: destinatarios, cc: enCopia, asunto }), '_blank')
+    try {
+      await copiando
+      toast.success('Gmail abierto con tu firma — pega el cuerpo con Ctrl+V')
+    } catch {
+      toast.error('Gmail abierto, pero no se pudo copiar el cuerpo: usa el botón Copiar')
     }
   }
 
@@ -315,27 +352,27 @@ export default function CorreosPage({ params }: { params: Promise<{ id: string }
                 {cuerpo}
               </pre>
 
-              {/* mailto no puede llevar archivos, así que el cuerpo lista los
-                  códigos y los adjuntos se arrastran en el cliente de correo. */}
-              <p className="text-[10px] text-muted-foreground">
-                Se abre el borrador en tu correo; los archivos se adjuntan ahí antes de enviar.
+              {/* Ni mailto ni el enlace de Gmail pueden llevar archivos, así
+                  que el cuerpo lista los códigos y los adjuntos se arrastran
+                  en el cliente de correo. */}
+              <p className="text-[10px] leading-snug text-muted-foreground">
+                Gmail se abre con los destinatarios, el asunto y <strong>tu firma</strong>; el cuerpo
+                queda copiado para pegarlo con Ctrl+V. Los archivos se adjuntan ahí antes de enviar.
               </p>
 
               <div className="flex flex-wrap gap-2">
-                <Button
-                  size="sm"
-                  onClick={() => abrir(enlaceGmail({ para: destinatarios, cc: enCopia, asunto, cuerpo }))}
-                >
-                  <ExternalLink className="mr-1 h-3.5 w-3.5" /> Abrir en Gmail
+                <Button size="sm" onClick={abrirEnGmail}>
+                  <ExternalLink className="mr-1 h-3.5 w-3.5" /> Abrir en Gmail y copiar
                 </Button>
                 <Button
                   variant="outline" size="sm"
                   onClick={() => abrir(enlaceMailto({ para: destinatarios, cc: enCopia, asunto, cuerpo }))}
+                  title="Lleva el cuerpo ya escrito, pero sin la firma"
                 >
                   <Mail className="mr-1 h-3.5 w-3.5" /> Abrir en mi correo
                 </Button>
                 <Button variant="outline" size="sm" onClick={copiar}>
-                  <Copy className="mr-1 h-3.5 w-3.5" /> Copiar
+                  <Copy className="mr-1 h-3.5 w-3.5" /> Copiar todo
                 </Button>
               </div>
             </CardContent>

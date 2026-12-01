@@ -249,19 +249,48 @@ export function enlaceMailto(args: {
  * siempre con su bandeja alrededor; se quitó porque lo único que aportaba era
  * esa pantalla. Google no documenta estos parámetros, así que si alguna vez
  * deja de prellenar algo, es por acá por donde hay que mirar.
+ *
+ * `cuerpo` es opcional a propósito. Gmail inserta la firma del usuario solo
+ * cuando abre un redactor con el cuerpo vacío: en cuanto la URL trae `body`,
+ * usa ese texto y no pone nada más. Así que para conservar la firma —la de
+ * verdad, con logo y colores— se abre sin cuerpo y el texto va por el
+ * portapapeles.
  */
 export function enlaceGmail(args: {
   para: string[]
   cc?: string[]
   asunto: string
-  cuerpo: string
+  cuerpo?: string
 }): string {
   const q = new URLSearchParams({
     view: 'cm',
     to: args.para.join(','),
     su: args.asunto,
-    body: args.cuerpo,
   })
+  if (args.cuerpo) q.set('body', args.cuerpo)
   if (args.cc?.length) q.set('cc', args.cc.join(','))
   return `https://mail.google.com/mail/?${q.toString()}`
+}
+
+const escaparHtml = (t: string) =>
+  t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+/**
+ * El cuerpo como HTML, para pegarlo en Gmail con el código en negrita.
+ *
+ * En texto plano la lista se alinea rellenando con espacios, que en la fuente
+ * proporcional de Gmail no alinean nada. Acá esas líneas se rehacen como
+ * `• <strong>CÓDIGO</strong>: título`, que es como están escritos los correos
+ * reales, y el relleno sobra.
+ *
+ * No lleva fuente ni tamaño: así lo pegado hereda el estilo del redactor y no
+ * desentona con la firma que Gmail ya puso debajo.
+ */
+export function cuerpoHtmlParaPegar(cuerpo: string): string {
+  const lineas = cuerpo.split('\n').map(linea => {
+    const fila = linea.match(/^ {2}• (.+?) {2}: {2}(.+)$/)
+    if (fila) return `• <strong>${escaparHtml(fila[1].trimEnd())}</strong>: ${escaparHtml(fila[2])}`
+    return escaparHtml(linea)
+  })
+  return `<div>${lineas.join('<br>')}</div>`
 }
