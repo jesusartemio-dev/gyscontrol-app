@@ -31,6 +31,7 @@ import {
   GitBranch,
   MessageSquare,
   FileText,
+  Mail,
   BookOpen,
   FileCheck,
 } from 'lucide-react'
@@ -634,6 +635,19 @@ export default function ProyectoHubPage() {
       href: `${baseUrl}/entregables`,
       stats: [],
       badge: proyecto.cliente?.nombre?.toLowerCase().includes('nexa') ? 'Código Nexa' : 'Código GYS',
+    },
+    {
+      id: 'correos',
+      title: 'Correos al cliente',
+      description: 'Borradores listos para enviar desde Gmail o tu correo',
+      icon: Mail,
+      color: 'text-sky-600',
+      bgColor: 'bg-sky-50',
+      hoverBg: 'hover:bg-sky-50',
+      borderColor: 'border-sky-200',
+      href: `${baseUrl}/correos`,
+      stats: [],
+      badge: 'Plantillas',
     },
     {
       id: 'organigrama',

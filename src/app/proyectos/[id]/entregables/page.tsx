@@ -233,14 +233,6 @@ function GrupoTabla({ titulo, filas, proyectoId, onCambio, onEditar, onEnviar }:
                     <span className="block">{e.titulo}</span>
                     <span className="text-[10px] text-muted-foreground">
                       {e.tipo} · {e.disciplina}
-                      {e.origenSeccion && (
-                        <Link
-                          href={`/proyectos/${proyectoId}/${e.origenSeccion}`}
-                          className="ml-1.5 inline-flex items-center gap-0.5 text-blue-600 hover:underline"
-                        >
-                          abrir <ExternalLink className="h-2.5 w-2.5" />
-                        </Link>
-                      )}
                     </span>
                   </td>
                   {/* El color dice en qué punto del ciclo va sin tener que
