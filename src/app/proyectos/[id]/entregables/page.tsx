@@ -13,7 +13,7 @@ import { use } from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
 import {
-  ArrowLeft, Check, FileText, Loader2, Plus, Trash2, ExternalLink, Pencil, Send,
+  ArrowLeft, Check, ChevronRight, FileText, Loader2, Plus, Trash2, ExternalLink, Pencil, Send,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -21,6 +21,7 @@ import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
@@ -330,6 +331,7 @@ function ModalAgregar({ abierto, onCerrar, proyectoId, yaPuestos, onAgregado }: 
   onAgregado: () => void
 }) {
   const [marcados, setMarcados] = useState<Set<number>>(new Set())
+  const [abiertos, setAbiertos] = useState<Set<GrupoEntregable>>(new Set())
   const [guardando, setGuardando] = useState(false)
   // Para lo que no está en la lista de siempre.
   const [tipoLibre, setTipoLibre] = useState('DW')
@@ -346,6 +348,18 @@ function ModalAgregar({ abierto, onCerrar, proyectoId, yaPuestos, onAgregado }: 
     })
     return m
   }, [])
+
+  const puestos = useMemo(() => new Set(yaPuestos.map(e => e.titulo)), [yaPuestos])
+
+  // Al abrir se despliega el primer grupo que todavía tenga algo por agregar:
+  // si gestión ya está completa, no tiene sentido que sea lo primero que se ve.
+  useEffect(() => {
+    if (!abierto) return
+    const primero = GRUPOS.find(g =>
+      (agrupados.get(g) ?? []).some(x => !puestos.has(x.titulo))
+    )
+    setAbiertos(new Set(primero ? [primero] : []))
+  }, [abierto, agrupados, puestos])
 
   const guardar = async () => {
     const nuevos: NuevoEntregable[] = [...marcados].map(i => {
@@ -379,55 +393,105 @@ function ModalAgregar({ abierto, onCerrar, proyectoId, yaPuestos, onAgregado }: 
           <DialogTitle>Agregar documentos al listado</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <div className="space-y-2">
           {GRUPOS.map(g => {
             const items = agrupados.get(g) ?? []
             if (!items.length) return null
+            const yaDelGrupo = items.filter(x => puestos.has(x.titulo)).length
+            const marcadosDelGrupo = items.filter(x => marcados.has(x.i)).length
+            const faltan = items.length - yaDelGrupo
             return (
-              <div key={g} className="space-y-1.5">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  {ETIQUETA_GRUPO[g]}
-                </h3>
-                <div className="grid gap-1.5 sm:grid-cols-2">
-                  {items.map(({ i, titulo, tipo, disciplina }) => {
-                    // Un mismo tipo puede ir varias veces (cuatro planos
-                    // eléctricos), así que haberlo puesto no lo bloquea: solo
-                    // se avisa para que no se duplique sin querer.
-                    const yaEsta = yaPuestos.some(e => e.titulo === titulo)
-                    return (
-                      <label
-                        key={i}
-                        className="flex cursor-pointer items-start gap-2 rounded border p-2 text-xs hover:bg-muted/40"
-                      >
-                        <Checkbox
-                          checked={marcados.has(i)}
-                          onCheckedChange={c => {
-                            setMarcados(prev => {
-                              const s = new Set(prev)
-                              if (c) s.add(i); else s.delete(i)
-                              return s
-                            })
-                          }}
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="block leading-snug">{titulo}</span>
-                          {/* Con la sigla sola, tres documentos distintos se
-                              leen como "IN · COR" repetido. El nombre del tipo
-                              deja ver que un informe de avance y uno final son
-                              dos entregables que comparten tipo, no un error. */}
-                          <span className="text-[10px] text-muted-foreground">
-                            {tipoPorSigla(tipo)?.nombre ?? tipo}
-                            {' · '}
-                            {DISCIPLINAS.find(d => d.sigla === disciplina)?.nombre ?? disciplina}
-                            <span className="ml-1 font-mono opacity-60">{tipo}-{disciplina}</span>
-                            {yaEsta && <span className="ml-1 text-green-600"><Check className="inline h-2.5 w-2.5" /> ya está</span>}
+              <Collapsible
+                key={g}
+                open={abiertos.has(g)}
+                onOpenChange={o => {
+                  setAbiertos(prev => {
+                    const s = new Set(prev)
+                    if (o) s.add(g); else s.delete(g)
+                    return s
+                  })
+                }}
+                className="rounded-lg border"
+              >
+                <CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-muted/40">
+                  <ChevronRight
+                    className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${abiertos.has(g) ? 'rotate-90' : ''}`}
+                  />
+                  <span className="text-xs font-semibold uppercase tracking-wide">
+                    {ETIQUETA_GRUPO[g]}
+                  </span>
+                  {/* Lo que importa al abrir el modal es cuántos quedan por
+                      agregar, no cuántos hay en total: así se ve de un golpe
+                      qué grupo todavía tiene algo que marcar. */}
+                  <span className="ml-auto flex items-center gap-1.5 text-[10px]">
+                    {marcadosDelGrupo > 0 && (
+                      <Badge className="h-5 bg-blue-600 px-1.5 text-[10px] hover:bg-blue-600">
+                        {marcadosDelGrupo} marcado{marcadosDelGrupo === 1 ? '' : 's'}
+                      </Badge>
+                    )}
+                    {faltan > 0 ? (
+                      <span className="text-muted-foreground">{faltan} por agregar</span>
+                    ) : (
+                      <span className="flex items-center gap-1 text-green-600">
+                        <Check className="h-3 w-3" /> todos agregados
+                      </span>
+                    )}
+                    {yaDelGrupo > 0 && faltan > 0 && (
+                      <span className="text-muted-foreground/70">· {yaDelGrupo} ya</span>
+                    )}
+                  </span>
+                </CollapsibleTrigger>
+
+                <CollapsibleContent>
+                  <div className="grid gap-1.5 border-t p-2 sm:grid-cols-2">
+                    {items.map(({ i, titulo, tipo, disciplina }) => {
+                      // Un mismo tipo puede ir varias veces (cuatro planos
+                      // eléctricos), así que haberlo puesto no lo bloquea: solo
+                      // se avisa para que no se duplique sin querer.
+                      const yaEsta = puestos.has(titulo)
+                      return (
+                        <label
+                          key={i}
+                          className={`flex cursor-pointer items-start gap-2 rounded border p-2 text-xs ${
+                            yaEsta
+                              ? 'border-green-200 bg-green-50/70 text-muted-foreground hover:bg-green-50'
+                              : 'hover:bg-muted/40'
+                          }`}
+                        >
+                          <Checkbox
+                            checked={marcados.has(i)}
+                            onCheckedChange={c => {
+                              setMarcados(prev => {
+                                const s = new Set(prev)
+                                if (c) s.add(i); else s.delete(i)
+                                return s
+                              })
+                            }}
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block leading-snug">{titulo}</span>
+                            {/* Con la sigla sola, tres documentos distintos se
+                                leen como "IN · COR" repetido. El nombre del tipo
+                                deja ver que un informe de avance y uno final son
+                                dos entregables que comparten tipo, no un error. */}
+                            <span className="text-[10px] text-muted-foreground">
+                              {tipoPorSigla(tipo)?.nombre ?? tipo}
+                              {' · '}
+                              {DISCIPLINAS.find(d => d.sigla === disciplina)?.nombre ?? disciplina}
+                              <span className="ml-1 font-mono opacity-60">{tipo}-{disciplina}</span>
+                            </span>
+                            {yaEsta && (
+                              <span className="mt-1 inline-flex items-center gap-1 rounded bg-green-600/10 px-1.5 py-0.5 text-[10px] font-medium text-green-700">
+                                <Check className="h-2.5 w-2.5" /> Ya en el listado
+                              </span>
+                            )}
                           </span>
-                        </span>
-                      </label>
-                    )
-                  })}
-                </div>
-              </div>
+                        </label>
+                      )
+                    })}
+                  </div>
+                </CollapsibleContent>
+              </Collapsible>
             )
           })}
 
