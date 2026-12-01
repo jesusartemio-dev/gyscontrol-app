@@ -241,7 +241,15 @@ export function enlaceMailto(args: {
   return `mailto:${args.para.join(',')}?${q.toString().replace(/\+/g, '%20')}`
 }
 
-/** El mismo correo, abierto directo en la ventana de redacción de Gmail. */
+/**
+ * El mismo correo, abierto directo en la ventana de redacción de Gmail.
+ *
+ * `view=cm` es lo que abre el redactor. Iba también con `fs=1`, que es el
+ * modo pantalla completa y abría una página pelada en vez del Gmail de
+ * siempre con su bandeja alrededor; se quitó porque lo único que aportaba era
+ * esa pantalla. Google no documenta estos parámetros, así que si alguna vez
+ * deja de prellenar algo, es por acá por donde hay que mirar.
+ */
 export function enlaceGmail(args: {
   para: string[]
   cc?: string[]
@@ -250,7 +258,6 @@ export function enlaceGmail(args: {
 }): string {
   const q = new URLSearchParams({
     view: 'cm',
-    fs: '1',
     to: args.para.join(','),
     su: args.asunto,
     body: args.cuerpo,

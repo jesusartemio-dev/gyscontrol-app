@@ -178,6 +178,10 @@ describe('enlaces', () => {
     expect(url).toContain('view=cm')
     expect(decodeURIComponent(url)).toContain('cesar@nexaresources.com')
   })
+
+  it('no pide pantalla completa: el redactor va dentro del Gmail de siempre', () => {
+    expect(enlaceGmail(args)).not.toContain('fs=1')
+  })
 })
 
 describe('catálogo de plantillas', () => {
