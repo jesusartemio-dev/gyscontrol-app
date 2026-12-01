@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { FileBadge, Pencil, Save, X, Loader2, ChevronDown } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -13,16 +13,41 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 
 import type { Proyecto } from '@/types'
 import { ETAPAS_SUGERIDAS, OTRA_ETAPA } from '@/lib/config/etapasProyecto'
+import {
+  AREAS_NEXA, detectarEstandarCliente, normalizarPepNexa, validarFormatoPepNexa,
+} from '@/lib/documentos/estandarDocumental'
 
 interface Props {
   proyecto: Proyecto
   onUpdateProyecto: (updated: Partial<Proyecto>) => void
 }
 
+/** El ancla con la que el listado de entregables enlaza hasta acá. */
+const ANCLA = 'identificacion-documental'
+
+/**
+ * El único lugar donde se editan el PEP, la etapa y el área del proyecto.
+ *
+ * Los consume todo lo que se genera desde plantilla —matriz, dossier,
+ * informes, protocolos— y, desde que existe el listado de entregables,
+ * también el código de cada documento y el asunto de los correos al cliente.
+ * Por eso el campo del PEP normaliza y avisa: un `CJM51` escrito acá donde iba
+ * `I790125081` sale impreso en todos los códigos que se le mandan a Nexa.
+ */
 export default function SeccionIdentificacionDocumental({ proyecto, onUpdateProyecto }: Props) {
   const [expanded, setExpanded] = useState(false)
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
+  const contenedor = useRef<HTMLDivElement>(null)
+
+  // Entregables manda acá con #identificacion-documental cuando falta el PEP.
+  // La sección arranca plegada, así que sin esto el enlace dejaría al usuario
+  // en la ficha del proyecto buscando a ojo qué venía a cambiar.
+  useEffect(() => {
+    if (window.location.hash !== `#${ANCLA}`) return
+    setExpanded(true)
+    contenedor.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [])
 
   const [form, setForm] = useState({
     sede: '',
@@ -33,6 +58,10 @@ export default function SeccionIdentificacionDocumental({ proyecto, onUpdateProy
   })
 
   const etapaEsSugerida = ETAPAS_SUGERIDAS.includes(form.etapa)
+  // El formato del PEP y las áreas de abajo son de Nexa; para otros clientes
+  // el campo sigue siendo libre y no se avisa nada.
+  const esNexa = detectarEstandarCliente(proyecto.cliente?.nombre) === 'nexa'
+  const pepRaro = esNexa && form.codigoPEP.trim() !== '' && !validarFormatoPepNexa(form.codigoPEP)
 
   function startEditing() {
     const etapaActual = proyecto.etapa || ''
@@ -77,7 +106,14 @@ export default function SeccionIdentificacionDocumental({ proyecto, onUpdateProy
   }
 
   return (
-    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2, delay: 0.33 }}>
+    <motion.div
+      id={ANCLA}
+      ref={contenedor}
+      className="scroll-mt-20"
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2, delay: 0.33 }}
+    >
       <Card>
         <CardContent className="p-0">
           <button
@@ -161,12 +197,61 @@ export default function SeccionIdentificacionDocumental({ proyecto, onUpdateProy
                   </div>
                   <div>
                     <Label className="text-xs">Código PEP (asignado por el cliente)</Label>
-                    <Input value={form.codigoPEP} onChange={e => setForm({ ...form, codigoPEP: e.target.value })} placeholder="ej: I790126021" className="h-8 text-sm mt-1" />
+                    <Input
+                      value={form.codigoPEP}
+                      onChange={e => setForm({ ...form, codigoPEP: e.target.value })}
+                      // Se limpia al salir del campo y no mientras se escribe,
+                      // para no pelear con quien está tecleando los puntos.
+                      onBlur={e => esNexa && setForm(f => ({ ...f, codigoPEP: normalizarPepNexa(e.target.value) }))}
+                      placeholder="ej: I790126021"
+                      className="h-8 text-sm mt-1 font-mono"
+                    />
+                    {esNexa && (
+                      // En los correos el PEP va con puntos y prefijo, y en el
+                      // código del documento va corrido. Sin decirlo, cada
+                      // quien elige una forma y el código sale distinto.
+                      <p className="text-[10px] leading-snug text-muted-foreground mt-1">
+                        Cópialo del asunto del correo: <span className="font-mono">P.I.7901.25.081</span>{' '}
+                        se guarda como <span className="font-mono font-medium">I790125081</span> — sin puntos
+                        y con la letra pegada. Se limpia solo al salir del campo.
+                      </p>
+                    )}
+                    {pepRaro && (
+                      <p className="text-[10px] text-amber-600 mt-1">
+                        {/^\d+$/.test(form.codigoPEP.trim())
+                          ? 'Falta la letra del inicio: es la que Nexa pone según el tipo de proyecto (I en CJM51, L en CJM47).'
+                          : 'Nexa usa una letra y nueve dígitos. Acá va el PEP del cliente, no el código interno del proyecto. Se guarda igual, por si este caso es distinto.'}
+                      </p>
+                    )}
                   </div>
                   <div>
                     <Label className="text-xs">Área/Sección</Label>
-                    <Input value={form.areaSeccion} onChange={e => setForm({ ...form, areaSeccion: e.target.value })} placeholder="ej: 0240" className="h-8 text-sm mt-1" />
+                    <Input value={form.areaSeccion} onChange={e => setForm({ ...form, areaSeccion: e.target.value })} placeholder="ej: 0240" className="h-8 text-sm mt-1 font-mono" />
+                    {esNexa && (
+                      <div className="flex flex-wrap items-center gap-1 mt-1">
+                        <span className="text-[10px] text-muted-foreground">Asignadas a GYS:</span>
+                        {AREAS_NEXA.map(a => (
+                          <button
+                            key={a}
+                            type="button"
+                            onClick={() => setForm(f => ({ ...f, areaSeccion: a }))}
+                            className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${
+                              form.areaSeccion === a ? 'border-blue-300 bg-blue-50 text-blue-700' : 'text-muted-foreground hover:bg-muted'
+                            }`}
+                          >
+                            {a}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
+                  {/* Quien edita esto suele venir de ver un código mal compuesto
+                      y teme romper lo ya enviado. No se rompe: el código vive
+                      guardado en cada entregable desde que se emitió. */}
+                  <p className="col-span-2 text-[10px] text-muted-foreground">
+                    Cambiar esto no toca los códigos ya emitidos: un documento que salió al cliente
+                    conserva el código con que salió.
+                  </p>
                 </div>
               )}
             </div>

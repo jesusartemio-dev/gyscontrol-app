@@ -31,6 +31,9 @@ export {
   type EstandarCliente,
 } from '@/lib/matrizComunicacion/codigoDocumentoAsistente'
 
+/** Las cuatro áreas que Nexa tiene asignadas a GYS en Cajamarquilla, según el Excel. */
+export const AREAS_NEXA = ['0240', '0250', '0370', '0375']
+
 // ─── Disciplinas ──────────────────────────────────────────────────────────
 
 /**

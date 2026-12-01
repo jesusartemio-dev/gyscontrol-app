@@ -113,9 +113,9 @@ export default function EntregablesPage({ params }: { params: Promise<{ id: stri
       </div>
 
       {/* Sin PEP, etapa y área no hay código de Nexa que componer, y este es
-          el sitio donde uno se entera de que faltan — así que se editan acá
-          mismo en vez de mandar a buscarlos a otra pantalla. En el estándar
-          GYS no hacen falta, por eso el panel solo sale para Nexa. */}
+          el sitio donde uno se entera de que faltan. Se muestran acá y se
+          editan en la ficha del proyecto, que es su único formulario. En el
+          estándar GYS no hacen falta, por eso el panel solo sale para Nexa. */}
       {datos.estandar === 'nexa' && (
         <PanelDatosNexa
           proyectoId={proyectoId}
@@ -124,7 +124,6 @@ export default function EntregablesPage({ params }: { params: Promise<{ id: stri
           areaSeccion={datos.proyecto.areaSeccion}
           faltantes={datos.faltantes}
           avisos={datos.avisos}
-          onGuardado={cargar}
         />
       )}
 
