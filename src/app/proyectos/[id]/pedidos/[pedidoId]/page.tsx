@@ -109,6 +109,54 @@ interface PageProps {
   }>
 }
 
+// Con qué se está comprando cada ítem: orden de compra (logística) o
+// requerimiento (compra por rendición). Solo para saberlo, sin enlace.
+type CompraItem = { tipo: 'OC' | 'REQ'; numero: string; estado: string }
+
+function comprasDeItem(item: any): CompraItem[] {
+  const vistas = new Set<string>()
+  const out: CompraItem[] = []
+  for (const oci of item.ordenCompraItems ?? []) {
+    const oc = oci.ordenCompra
+    if (oc && !vistas.has(oc.numero)) { vistas.add(oc.numero); out.push({ tipo: 'OC', numero: oc.numero, estado: oc.estado }) }
+  }
+  for (const rmi of item.requerimientoMaterialItems ?? []) {
+    const h = rmi.hojaDeGastos
+    if (h && !vistas.has(h.numero)) { vistas.add(h.numero); out.push({ tipo: 'REQ', numero: h.numero, estado: h.estado }) }
+  }
+  return out
+}
+
+function ComprasItem({ item, pedidoEstado }: { item: any; pedidoEstado: string }) {
+  const compras = comprasDeItem(item)
+  if (compras.length === 0) {
+    // En borrador todavía no toca; después, que se note que falta comprarlo.
+    if (pedidoEstado === 'borrador' || item.tipoItem === 'servicio') return null
+    return <p className="mt-0.5 text-[10px] text-gray-400">Sin OC ni REQ</p>
+  }
+  return (
+    <div className="mt-0.5 flex flex-wrap gap-1">
+      {compras.map((c) => {
+        const anulada = ['cancelada', 'anulada', 'anulado', 'rechazado'].includes(c.estado)
+        return (
+          <span
+            key={c.numero}
+            className={cn(
+              'inline-flex items-center gap-1 rounded border px-1.5 py-0 text-[10px] font-medium',
+              anulada ? 'border-gray-200 bg-gray-50 text-gray-400 line-through'
+                : c.tipo === 'OC' ? 'border-blue-200 bg-blue-50 text-blue-700'
+                : 'border-violet-200 bg-violet-50 text-violet-700',
+            )}
+          >
+            <span className="font-mono">{c.numero}</span>
+            <span className="font-normal opacity-80">· {c.estado.replace(/_/g, ' ')}</span>
+          </span>
+        )
+      })}
+    </div>
+  )
+}
+
 function LoadingSkeleton() {
   return (
     <div className="space-y-4 p-4">
@@ -1091,6 +1139,21 @@ export default function ProjectPedidoDetailPage({ params }: PageProps) {
               <Badge variant="outline" className="text-[10px] h-5">
                 {stats.pendientes} pendientes
               </Badge>
+              {pedido.estado !== 'borrador' && (() => {
+                const comprables = (pedido.items || []).filter((i: any) => i.tipoItem !== 'servicio')
+                if (comprables.length === 0) return null
+                const conCompra = comprables.filter((i: any) => comprasDeItem(i).length > 0).length
+                const completo = conCompra === comprables.length
+                return (
+                  <Badge
+                    variant="outline"
+                    className={cn('text-[10px] h-5', completo ? 'border-blue-200 bg-blue-50 text-blue-700' : conCompra > 0 ? 'border-amber-200 bg-amber-50 text-amber-700' : 'text-gray-500')}
+                    title="Ítems que ya tienen orden de compra o requerimiento"
+                  >
+                    {conCompra}/{comprables.length} con OC o REQ
+                  </Badge>
+                )
+              })()}
               <Button
                 variant="outline"
                 size="sm"
@@ -1191,6 +1254,7 @@ export default function ProjectPedidoDetailPage({ params }: PageProps) {
                             <span className="font-mono">{item.codigo}</span>
                             {item.marca && item.marca !== 'SIN-MARCA' && <span>· {item.marca}</span>}
                           </div>
+                          <ComprasItem item={item} pedidoEstado={pedido.estado} />
                           {refPlano && (
                             <p className="mt-0.5 line-clamp-2 text-[10px] leading-tight text-blue-700" title={refPlano}>{refPlano}</p>
                           )}
@@ -1295,6 +1359,7 @@ export default function ProjectPedidoDetailPage({ params }: PageProps) {
                             {(item as any).proveedorNombre || (item as any).listaEquipoItem?.proveedor?.nombre}
                           </p>
                         )}
+                        <ComprasItem item={item} pedidoEstado={pedido.estado} />
                         {(item as any).comentarioLogistica && (
                           <p className="text-[10px] text-amber-600/80 italic mt-0.5 truncate">
                             {(item as any).comentarioLogistica}
