@@ -12,6 +12,10 @@
  * darle enviar sigue siendo cosa de quien firma el correo.
  */
 
+import {
+  cuerpoIngresoHtml, cuerpoIngresoTexto, datosIngresoVacios, type DatosIngresoSala,
+} from './correoIngresoSala'
+
 export interface DatosCorreo {
   /** Proyecto.codigoPEP — el P.I. de Nexa. Vacío en los demás clientes. */
   pep: string | null
@@ -27,6 +31,8 @@ export interface DatosCorreo {
   documentos: Array<{ codigo: string | null; titulo: string; tipo: string }>
   /** Texto libre que el usuario agrega antes de generar. */
   detalle?: string
+  /** Solo para la plantilla de ingreso a sala eléctrica. */
+  ingreso?: DatosIngresoSala
 }
 
 export interface PlantillaCorreo {
@@ -36,10 +42,18 @@ export interface PlantillaCorreo {
   /** Lo que va al final del asunto, después del nombre del proyecto. */
   sufijoAsunto: (d: DatosCorreo) => string
   cuerpo: (d: DatosCorreo) => string
+  /**
+   * El cuerpo con formato, cuando el texto plano no alcanza. Solo lo define
+   * la plantilla de ingreso a sala, que lleva tablas; para las demás el HTML
+   * se deriva del texto (ver `cuerpoHtmlParaPegar`).
+   */
+  cuerpoHtml?: (d: DatosCorreo) => string
   /** Qué pedirle al usuario antes de generar. */
   pideDetalle?: { etiqueta: string; placeholder: string }
   /** Si la plantilla gira en torno a documentos marcados. */
   usaDocumentos: boolean
+  /** Si pide la tabla de personal en vez del cuerpo de siempre. */
+  usaIngresoSala?: boolean
 }
 
 /** `P.I.7901.25.081 // OC: 4520202459 // CJM52 // NOMBRE // Asunto` */
@@ -180,6 +194,25 @@ ${d.detalle ? `\n${d.detalle}\n` : ''}
 Quedamos atentos a sus comentarios para proceder con la ejecución según el cronograma aprobado.
 
 Un cordial saludo,${d.remitente ? `\n${d.remitente}` : ''}`,
+  },
+
+  {
+    id: 'ingreso_sala',
+    nombre: 'Ingreso a sala eléctrica (MCC)',
+    descripcion: 'Pedir la autorización de acceso del personal a una sala, con su DNI y cargo',
+    usaDocumentos: false,
+    usaIngresoSala: true,
+    // La sala es lo que identifica el pedido: dos ingresos el mismo día a
+    // salas distintas son dos trámites distintos para Nexa.
+    sufijoAsunto: d => `Ingreso a ${d.ingreso?.sala.trim() || 'sala eléctrica'}`,
+    cuerpo: d =>
+      cuerpoIngresoTexto({
+        datos: d.ingreso ?? datosIngresoVacios(),
+        saludoA: d.destinatario,
+        remitente: d.remitente,
+      }),
+    cuerpoHtml: d =>
+      cuerpoIngresoHtml({ datos: d.ingreso ?? datosIngresoVacios(), saludoA: d.destinatario }),
   },
 
   {

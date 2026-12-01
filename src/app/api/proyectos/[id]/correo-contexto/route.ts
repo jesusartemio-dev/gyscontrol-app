@@ -19,6 +19,26 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
         id: true, codigo: true, nombre: true, codigoPEP: true, ordenCompraCliente: true,
         cliente: { select: { id: true, nombre: true, correo: true } },
         gestor: { select: { name: true, email: true } },
+        // El personal del proyecto, para la tabla del correo de ingreso a
+        // sala eléctrica. El cargo sale del organigrama y no de la planilla:
+        // Nelson es «TÉCNICO SEMI SENIOR B DE CONSTRUCCIÓN» en recursos
+        // humanos y «Supervisor de Campo» en el proyecto, que es lo que el
+        // cliente espera leer.
+        orgNodos: {
+          where: { userId: { not: null } },
+          orderBy: { orden: 'asc' },
+          select: {
+            userId: true,
+            cargoLabel: true,
+            empresaOverride: true,
+            user: {
+              select: {
+                name: true,
+                empleado: { select: { documentoIdentidad: true } },
+              },
+            },
+          },
+        },
         // Los contactos que ya están ligados a este proyecto van primero: son
         // los que de verdad reciben sus correos.
         contactosCliente: {
@@ -62,7 +82,25 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
       orderBy: { name: 'asc' },
     })
 
+    // Una persona puede ocupar varios nodos del organigrama; en la tabla de
+    // ingreso va una sola vez, con el primer cargo que se le asignó.
+    const vistos = new Set<string>()
+    const personalProyecto = proyecto.orgNodos
+      .filter(n => {
+        if (!n.userId || !n.user?.name || vistos.has(n.userId)) return false
+        vistos.add(n.userId)
+        return true
+      })
+      .map(n => ({
+        userId: n.userId!,
+        nombre: n.user!.name!,
+        cargo: n.cargoLabel,
+        empresa: n.empresaOverride ?? 'GYS CONTROL INDUSTRIAL',
+        dni: n.user!.empleado?.documentoIdentidad ?? null,
+      }))
+
     return NextResponse.json({
+      personalProyecto,
       proyecto: {
         id: proyecto.id,
         codigo: proyecto.codigo,

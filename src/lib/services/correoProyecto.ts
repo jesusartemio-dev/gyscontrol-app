@@ -8,6 +8,18 @@ export interface ContactoCorreo {
   esDecisionMaker?: boolean
 }
 
+/** Alguien del organigrama del proyecto, para la tabla de ingreso a sala. */
+export interface PersonaProyecto {
+  userId: string
+  /** `User.name`, que es la forma corta: «NELSON LLONTOP». */
+  nombre: string
+  /** `ProyectoOrgNodo.cargoLabel` — el del proyecto, no el de planilla. */
+  cargo: string
+  empresa: string
+  /** `Empleado.documentoIdentidad`; falta en más de la mitad del personal. */
+  dni: string | null
+}
+
 export interface ContextoCorreo {
   proyecto: {
     id: string
@@ -20,6 +32,7 @@ export interface ContextoCorreo {
   }
   contactosCliente: ContactoCorreo[]
   equipoGys: Array<{ id: string; name: string | null; email: string }>
+  personalProyecto: PersonaProyecto[]
   yo: { nombre: string | null; email: string | null }
 }
 

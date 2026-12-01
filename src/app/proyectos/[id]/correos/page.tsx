@@ -26,6 +26,8 @@ import { ETIQUETA_GRUPO, GRUPOS, type GrupoEntregable } from '@/lib/documentos/e
 import {
   PLANTILLAS_CORREO, asuntoDe, cuerpoHtmlParaPegar, enlaceGmail, type DatosCorreo,
 } from '@/lib/documentos/plantillasCorreo'
+import { datosIngresoVacios, type DatosIngresoSala } from '@/lib/documentos/correoIngresoSala'
+import PanelIngresoSala from './PanelIngresoSala'
 import { getEntregables, type Entregable } from '@/lib/services/entregables'
 import { getContextoCorreo, type ContextoCorreo } from '@/lib/services/correoProyecto'
 
@@ -41,6 +43,7 @@ export default function CorreosPage({ params }: { params: Promise<{ id: string }
   const [copia, setCopia] = useState<Set<string>>(new Set())
   const [detalle, setDetalle] = useState('')
   const [saludoA, setSaludoA] = useState('')
+  const [ingreso, setIngreso] = useState<DatosIngresoSala>(() => datosIngresoVacios())
 
   const cargar = useCallback(async () => {
     try {
@@ -83,8 +86,9 @@ export default function CorreosPage({ params }: { params: Promise<{ id: string }
       documentos: entregables
         .filter(e => marcados.has(e.id))
         .map(e => ({ codigo: e.codigo, titulo: e.titulo, tipo: e.tipo })),
+      ingreso,
     }
-  }, [ctx, entregables, marcados, detalle, saludoA])
+  }, [ctx, entregables, marcados, detalle, saludoA, ingreso])
 
   if (cargando) {
     return <div className="space-y-3 p-4"><Skeleton className="h-8 w-64" /><Skeleton className="h-64 w-full" /></div>
@@ -119,7 +123,10 @@ export default function CorreosPage({ params }: { params: Promise<{ id: string }
    */
   const copiarCuerpo = async () => {
     const plano = new Blob([cuerpo], { type: 'text/plain' })
-    const html = new Blob([cuerpoHtmlParaPegar(cuerpo)], { type: 'text/html' })
+    // La plantilla de ingreso a sala trae su propio HTML porque lleva tablas;
+    // las demás lo derivan del texto para poner el código en negrita.
+    const comoHtml = plantilla.cuerpoHtml?.(datos) ?? cuerpoHtmlParaPegar(cuerpo)
+    const html = new Blob([comoHtml], { type: 'text/html' })
     if (typeof ClipboardItem === 'undefined') {
       await navigator.clipboard.writeText(cuerpo)
       return
@@ -195,6 +202,14 @@ export default function CorreosPage({ params }: { params: Promise<{ id: string }
               ))}
             </div>
           </div>
+
+          {plantilla.usaIngresoSala && (
+            <PanelIngresoSala
+              datos={ingreso}
+              onCambio={setIngreso}
+              personalProyecto={ctx.personalProyecto}
+            />
+          )}
 
           {plantilla.pideDetalle && (
             <div className="space-y-1">
@@ -358,9 +373,20 @@ export default function CorreosPage({ params }: { params: Promise<{ id: string }
                 <p className="break-words font-medium">{asunto}</p>
               </div>
 
-              <pre className="max-h-[22rem] overflow-y-auto whitespace-pre-wrap rounded bg-muted/40 p-2.5 font-sans text-xs leading-relaxed">
-                {cuerpo}
-              </pre>
+              {/* Con tablas, la vista previa tiene que ser el HTML: es lo que
+                  se pega en Gmail, y el texto plano de respaldo las degrada a
+                  listas. El HTML lo arma la propia plantilla escapando cada
+                  valor, no viene de fuera. */}
+              {plantilla.cuerpoHtml ? (
+                <div
+                  className="max-h-[22rem] overflow-auto rounded bg-white p-2.5 text-xs leading-relaxed [&_p]:my-2 [&_table]:my-1 [&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-5"
+                  dangerouslySetInnerHTML={{ __html: plantilla.cuerpoHtml(datos) }}
+                />
+              ) : (
+                <pre className="max-h-[22rem] overflow-y-auto whitespace-pre-wrap rounded bg-muted/40 p-2.5 font-sans text-xs leading-relaxed">
+                  {cuerpo}
+                </pre>
+              )}
 
               {/* El enlace de Gmail no puede llevar archivos, así que el
                   cuerpo lista los códigos y los adjuntos se arrastran allá. */}
