@@ -912,6 +912,7 @@ model PedidoEquipoItem {
   recepcionesPendientes       RecepcionPendiente[]
   cuentasPorPagar             CuentaPorPagar[]
   requerimientoMaterialItems  RequerimientoMaterialItem[]
+  entregasEppItems            EntregaEPPItem[]
 
   @@index([proyectoId], map: "idx_pedido_item_proyecto_override")
   @@index([centroCostoId], map: "idx_pedido_item_centro_costo_override")
@@ -6014,17 +6015,29 @@ model EntregaEPPItem {
   motivoBaja              String? // perdido | dañado | renovado | empleado_baja | otro
   reemplazadoPorItemId    String?
   observaciones           String?
+  /// El ítem de pedido que compró esta unidad, cuando la entrega se cargó
+  /// asignándole dueño a una compra en vez de sacándola del almacén. Es lo que
+  /// permite repartir un ítem de 7 guantes entre varias personas sin asignar
+  /// dos veces la misma unidad, y completa la trazabilidad
+  /// pedido → OC → stock → entrega.
+  pedidoEquipoItemId      String?
+  /// El EPP del histórico se compró y se entregó directo en campo, sin pasar
+  /// por el almacén en el sistema. Esas filas no descuentan stock, y esta
+  /// marca las distingue para que el cuadre de inventario no las cuente.
+  sinMovimientoStock      Boolean              @default(false)
   createdAt               DateTime             @default(now())
   updatedAt               DateTime             @updatedAt
 
-  entrega        EntregaEPP          @relation(fields: [entregaId], references: [id], onDelete: Cascade)
-  catalogoEpp    CatalogoEPP         @relation(fields: [catalogoEppId], references: [id])
-  reemplazadoPor EntregaEPPItem?     @relation("EppReemplazo", fields: [reemplazadoPorItemId], references: [id])
-  reemplazos     EntregaEPPItem[]    @relation("EppReemplazo")
-  movimientos    MovimientoAlmacen[]
+  entrega          EntregaEPP          @relation(fields: [entregaId], references: [id], onDelete: Cascade)
+  catalogoEpp      CatalogoEPP         @relation(fields: [catalogoEppId], references: [id])
+  reemplazadoPor   EntregaEPPItem?     @relation("EppReemplazo", fields: [reemplazadoPorItemId], references: [id])
+  reemplazos       EntregaEPPItem[]    @relation("EppReemplazo")
+  movimientos      MovimientoAlmacen[]
+  pedidoEquipoItem PedidoEquipoItem?   @relation(fields: [pedidoEquipoItemId], references: [id], onDelete: SetNull)
 
   @@index([catalogoEppId, estado])
   @@index([fechaReposicionEstimada])
+  @@index([pedidoEquipoItemId])
   @@map("entrega_epp_item")
 }
 

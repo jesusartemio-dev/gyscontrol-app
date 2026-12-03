@@ -1,7 +1,7 @@
 'use client'
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Package, Warehouse, ClipboardList, Users, HardHat, Clock, BarChart3, ClipboardCheck, FileBarChart } from 'lucide-react'
+import { Package, Warehouse, ClipboardList, Users, HardHat, Clock, BarChart3, ClipboardCheck, FileBarChart, FileSpreadsheet, PackageCheck } from 'lucide-react'
 import Link from 'next/link'
 
 const TILES = [
@@ -13,6 +13,8 @@ const TILES = [
   { href: '/seguridad/evidencias', label: 'Evidencias diarias', icon: ClipboardCheck, color: 'text-amber-600 bg-amber-50', desc: 'Una evidencia por jornada · charlas, inspecciones, observaciones y fotos' },
   { href: '/seguridad/reportes-semanales', label: 'Reportes semanales', icon: FileBarChart, color: 'text-cyan-600 bg-cyan-50', desc: 'Resúmenes semanales de actividades de seguridad por proyecto' },
   { href: '/seguridad/reportes', label: 'Reportes EPP', icon: BarChart3, color: 'text-slate-600 bg-slate-50', desc: 'Consumos, costos y auditoría por empleado' },
+  { href: '/seguridad/epp/reporte-nexa', label: 'Consumo EPP — Nexa', icon: FileSpreadsheet, color: 'text-teal-600 bg-teal-50', desc: 'El reporte en las once columnas del formato del cliente, listo para enviar' },
+  { href: '/seguridad/epp/asignar', label: 'Asignar EPP comprado', icon: PackageCheck, color: 'text-indigo-600 bg-indigo-50', desc: 'Le pone dueño al EPP que se compró y no quedó registrado como entregado' },
 ]
 
 export default function SeguridadDashboardPage() {
