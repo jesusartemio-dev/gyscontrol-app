@@ -14,7 +14,7 @@
  * texto no alcanza, la fila queda vacía esperando los apuntes del SSOMA.
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -85,6 +85,15 @@ interface Reparto {
   talla: string
 }
 
+/** Una línea ya lista para grabarse como entrega. */
+interface Asignacion {
+  pedidoItemId: string
+  catalogoEppId: string
+  empleadoId: string
+  cantidad: number
+  talla: string | null
+}
+
 const iso = (d: Date) => d.toISOString().slice(0, 10)
 
 export default function AsignarEppPage() {
@@ -94,6 +103,8 @@ export default function AsignarEppPage() {
   const [data, setData] = useState<Respuesta | null>(null)
   const [cargando, setCargando] = useState(true)
   const [guardando, setGuardando] = useState(false)
+  /** El ítem que se está grabando solo, para que la rueda salga en su tarjeta. */
+  const [guardandoItem, setGuardandoItem] = useState<string | null>(null)
 
   /** El reparto editado, por ítem de pedido. */
   const [repartos, setRepartos] = useState<Record<string, Reparto[]>>({})
@@ -164,26 +175,29 @@ export default function AsignarEppPage() {
   const quitarLinea = (itemId: string, i: number) =>
     setRepartos(prev => ({ ...prev, [itemId]: (prev[itemId] ?? []).filter((_, j) => j !== i) }))
 
-  /** Las asignaciones listas para mandar: con persona, con destino y que cuadren. */
-  const listas = useMemo(() => {
-    if (!data) return []
-    const salida: Array<{ pedidoItemId: string; catalogoEppId: string; empleadoId: string; cantidad: number; talla: string | null }> = []
-    for (const c of data.candidatos) {
+  /** Las líneas listas de un ítem: con persona, con destino y con cantidad. */
+  const asignacionesDe = useCallback(
+    (c: Candidato): Asignacion[] => {
       const destino = destinos[c.pedidoItemId]
-      if (!destino) continue
-      for (const r of repartos[c.pedidoItemId] ?? []) {
-        if (!r.empleadoId || !(r.cantidad > 0)) continue
-        salida.push({
+      if (!destino) return []
+      return (repartos[c.pedidoItemId] ?? [])
+        .filter(r => r.empleadoId && r.cantidad > 0)
+        .map(r => ({
           pedidoItemId: c.pedidoItemId,
           catalogoEppId: destino,
           empleadoId: r.empleadoId,
           cantidad: r.cantidad,
           talla: r.talla.trim() || null,
-        })
-      }
-    }
-    return salida
-  }, [data, repartos, destinos])
+        }))
+    },
+    [destinos, repartos]
+  )
+
+  /** Todo lo que está listo para mandar, de todas las tarjetas. */
+  const listas = useMemo(
+    () => (data ? data.candidatos.flatMap(asignacionesDe) : []),
+    [data, asignacionesDe]
+  )
 
   const excedidos = useMemo(() => {
     if (!data) return []
@@ -193,6 +207,77 @@ export default function AsignarEppPage() {
     })
   }, [data, repartos])
 
+  /**
+   * Descuenta de la pantalla lo que acaba de grabarse, en vez de volver a pedir
+   * la lista al servidor: recargar reconstruiría el precargado y le borraría al
+   * SSOMA las personas que eligió a mano en las otras tarjetas, que es
+   * justamente el trabajo que no se puede perder.
+   */
+  const aplicarGuardado = (asignaciones: Asignacion[]) => {
+    const porItem = new Map<string, number>()
+    for (const a of asignaciones) {
+      porItem.set(a.pedidoItemId, (porItem.get(a.pedidoItemId) ?? 0) + a.cantidad)
+    }
+    setData(prev => {
+      if (!prev) return prev
+      const candidatos = prev.candidatos
+        .map(c => {
+          const n = porItem.get(c.pedidoItemId)
+          return n ? { ...c, pendiente: c.pendiente - n, yaAsignada: c.yaAsignada + n } : c
+        })
+        .filter(c => c.pendiente > 0)
+      return {
+        ...prev,
+        candidatos,
+        resumen: {
+          ...prev.resumen,
+          items: candidatos.length,
+          unidadesPendientes: candidatos.reduce((s, c) => s + c.pendiente, 0),
+        },
+      }
+    })
+    // Las líneas grabadas se van; lo que quede pendiente del ítem vuelve a
+    // quedar sin dueño, a la espera de otra pasada.
+    setRepartos(prev => {
+      const sig = { ...prev }
+      for (const id of porItem.keys()) sig[id] = []
+      return sig
+    })
+  }
+
+  const enviar = async (asignaciones: Asignacion[]) => {
+    const res = await fetch('/api/seguridad/epp/asignar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ asignaciones }),
+    })
+    const json = await res.json()
+    if (!res.ok) throw new Error(json.error)
+    toast.success(json.message)
+    aplicarGuardado(asignaciones)
+  }
+
+  /** Registra una sola tarjeta, para ir revisando de a uno. */
+  const guardarItem = async (c: Candidato) => {
+    const asignaciones = asignacionesDe(c)
+    if (!asignaciones.length) {
+      toast.error(destinos[c.pedidoItemId] ? 'Falta elegir a la persona' : 'Falta elegir el EPP del catálogo')
+      return
+    }
+    if (asignaciones.reduce((s, a) => s + a.cantidad, 0) > c.pendiente) {
+      toast.error('Reparte más unidades de las que se compraron')
+      return
+    }
+    setGuardandoItem(c.pedidoItemId)
+    try {
+      await enviar(asignaciones)
+    } catch (e: any) {
+      toast.error(e?.message || 'No se pudo registrar la entrega')
+    } finally {
+      setGuardandoItem(null)
+    }
+  }
+
   const guardar = async () => {
     if (!listas.length) { toast.error('No hay ninguna asignación completa para registrar'); return }
     if (excedidos.length) {
@@ -201,15 +286,7 @@ export default function AsignarEppPage() {
     }
     setGuardando(true)
     try {
-      const res = await fetch('/api/seguridad/epp/asignar', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ asignaciones: listas }),
-      })
-      const json = await res.json()
-      if (!res.ok) throw new Error(json.error)
-      toast.success(json.message)
-      await cargar()
+      await enviar(listas)
     } catch (e: any) {
       toast.error(e?.message || 'No se pudieron registrar las entregas')
     } finally {
@@ -277,6 +354,9 @@ export default function AsignarEppPage() {
               const lineas = repartos[c.pedidoItemId] ?? []
               const repartidas = lineas.reduce((s, r) => s + (r.cantidad || 0), 0)
               const sobra = c.pendiente - repartidas
+              // Lo que esta tarjeta grabaría ahora mismo: las líneas completas.
+              const listasDelItem = asignacionesDe(c).reduce((s, a) => s + a.cantidad, 0)
+              const quedanFuera = c.pendiente - listasDelItem
               return (
                 <Card key={c.pedidoItemId} className={sobra < 0 ? 'border-red-300' : undefined}>
                   <CardContent className="space-y-2.5 p-3">
@@ -396,9 +476,30 @@ export default function AsignarEppPage() {
                       </p>
                     ))}
 
-                    <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => agregarLinea(c)}>
-                      <Plus className="mr-1 h-3 w-3" /> Agregar persona
-                    </Button>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                      <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => agregarLinea(c)}>
+                        <Plus className="mr-1 h-3 w-3" /> Agregar persona
+                      </Button>
+                      {/* Grabar de a una tarjeta: lo que ya revisaste queda
+                          guardado sin arrastrar lo que todavía no miraste. */}
+                      <div className="flex items-center gap-2">
+                        {quedanFuera > 0 && listasDelItem > 0 && (
+                          <span className="text-[10px] text-amber-700">
+                            quedan {quedanFuera} sin dueño para después
+                          </span>
+                        )}
+                        <Button
+                          size="sm"
+                          className="h-7 text-xs"
+                          onClick={() => guardarItem(c)}
+                          disabled={guardando || guardandoItem !== null || listasDelItem === 0 || sobra < 0}
+                        >
+                          {guardandoItem === c.pedidoItemId
+                            ? <><Loader2 className="mr-1 h-3 w-3 animate-spin" /> Registrando…</>
+                            : <><Save className="mr-1 h-3 w-3" /> Registrar {listasDelItem > 0 && `(${listasDelItem})`}</>}
+                        </Button>
+                      </div>
+                    </div>
                   </CardContent>
                 </Card>
               )
@@ -418,10 +519,13 @@ export default function AsignarEppPage() {
                 </span>
               )}
             </p>
-            <Button onClick={guardar} disabled={guardando || !listas.length || excedidos.length > 0}>
+            <Button
+              onClick={guardar}
+              disabled={guardando || guardandoItem !== null || !listas.length || excedidos.length > 0}
+            >
               {guardando
                 ? <><Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> Registrando…</>
-                : <><Save className="mr-1.5 h-4 w-4" /> Registrar entregas</>}
+                : <><Save className="mr-1.5 h-4 w-4" /> Registrar todo lo completo</>}
             </Button>
           </div>
         </>
