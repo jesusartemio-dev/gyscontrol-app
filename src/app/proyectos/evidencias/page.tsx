@@ -17,6 +17,7 @@ import {
   Loader2,
   Lock,
   LockOpen,
+  MoreVertical,
   Plus,
   Trash2,
   Users,
@@ -28,6 +29,12 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -533,134 +540,135 @@ function EvidenciasAvanceListaContenido() {
 
             const isExpanded = expandedIds.has(ev.id)
             const puedeCerrar = ev.estado === 'abierta' && (isBypass || ev.creadoPor.id === session?.user?.id)
+            // Supervisor y quien abrió la evidencia casi siempre son la misma
+            // persona: escribirla dos veces era media línea desperdiciada.
+            const autores = [...new Set(
+              [jornada.supervisor.name, ev.creadoPor.name].filter(Boolean) as string[]
+            )].join(' · ')
             return (
               <div
                 key={ev.id}
                 className="border border-gray-200 rounded-lg overflow-hidden shadow-sm bg-white"
               >
-                {/* ── Card header ── */}
-                <div className="px-4 py-3 space-y-2">
-                  <div className="flex items-start justify-between gap-3 flex-wrap">
-                    <div className="flex items-start gap-2 min-w-0 flex-1">
-                      <HardHat className="h-4 w-4 text-orange-600 shrink-0 mt-0.5" />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-sm font-semibold leading-tight">
-                            {jornada.proyecto.nombre}
-                          </span>
-                          <span className="text-[10px] font-mono text-muted-foreground bg-gray-200 px-1.5 py-0.5 rounded shrink-0">
-                            {jornada.proyecto.codigo}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-3 flex-wrap mt-1">
-                          <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
-                            <CalendarDays className="h-3 w-3" />
-                            {formatFecha(jornada.fechaTrabajo)}
-                          </span>
-                          {jornada.supervisor.name && (
-                            <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
-                              <Users className="h-3 w-3" /> {jornada.supervisor.name}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <Badge
-                        className={cn(
-                          'text-[10px] border',
-                          ev.estado === 'abierta'
-                            ? 'bg-green-100 text-green-700 border-green-200'
-                            : 'bg-gray-200 text-gray-700 border-gray-300',
-                        )}
-                      >
-                        {ev.estado === 'abierta' ? (
-                          <LockOpen className="h-3 w-3 mr-0.5" />
-                        ) : (
-                          <Lock className="h-3 w-3 mr-0.5" />
-                        )}
-                        {ev.estado}
-                      </Badge>
-                      <button
-                        type="button"
-                        onClick={() => toggleExpand(ev.id)}
-                        className="h-6 w-6 flex items-center justify-center rounded hover:bg-gray-100 transition-colors"
-                        title={isExpanded ? 'Ocultar registros' : 'Ver registros'}
-                      >
-                        <ChevronDown
-                          className={cn(
-                            'h-4 w-4 text-muted-foreground transition-transform duration-200',
-                            isExpanded && 'rotate-180',
-                          )}
-                        />
-                      </button>
-                    </div>
-                  </div>
-
-                  {Object.keys(ev.tipoCount).length > 0 && (
-                    <div className="flex gap-1 flex-wrap">
-                      {(Object.entries(ev.tipoCount) as [TipoRegistroAvance, number][]).map(
-                        ([tipo, count]) => (
-                          <span
-                            key={tipo}
-                            className={cn(
-                              'text-[9px] px-1.5 py-0.5 rounded border font-medium',
-                              TIPO_COLOR[tipo],
-                            )}
-                          >
-                            {TIPO_REGISTRO_AVANCE_LABELS[tipo]}
-                            {count > 1 && ` ×${count}`}
-                          </span>
-                        ),
-                      )}
-                    </div>
-                  )}
-
-                  <div className="flex items-center gap-x-3 gap-y-1 flex-wrap text-[11px] text-muted-foreground pt-1 border-t border-gray-100">
-                    <span>{ev.registrosCount} registros</span>
-                    <span className="flex items-center gap-1">
-                      <ImageIcon className="h-3 w-3" /> {ev.fotosCount} fotos
-                    </span>
-                    <span className="truncate max-w-[45%] sm:max-w-none">
-                      Abierta por {ev.creadoPor.name ?? '—'}
-                    </span>
+                {/* ── Cabecera: dos líneas, acciones en el menú ── */}
+                <div className="px-3 py-2">
+                  <div className="flex items-center gap-2">
+                    <HardHat className="h-4 w-4 text-orange-600 shrink-0" />
+                    {/* El título abre el cuaderno: era un enlace aparte que
+                        ocupaba una fila entera para sí solo. */}
                     <Link
                       href={`/proyectos/evidencias/${ev.id}`}
-                      className="ml-auto flex items-center gap-1 text-orange-600 hover:text-orange-700 font-medium shrink-0 py-1"
+                      className="min-w-0 flex-1 text-sm font-semibold leading-tight truncate hover:text-orange-700 hover:underline"
+                      title={jornada.proyecto.nombre}
                     >
-                      Abrir cuaderno <ExternalLink className="h-3 w-3" />
+                      {jornada.proyecto.nombre}
                     </Link>
+                    <span className="text-[10px] font-mono text-muted-foreground bg-gray-200 px-1.5 py-0.5 rounded shrink-0">
+                      {jornada.proyecto.codigo}
+                    </span>
+                    <Badge
+                      className={cn(
+                        'text-[10px] border shrink-0 px-1.5 py-0',
+                        ev.estado === 'abierta'
+                          ? 'bg-green-100 text-green-700 border-green-200'
+                          : 'bg-gray-200 text-gray-700 border-gray-300',
+                      )}
+                    >
+                      {ev.estado === 'abierta' ? (
+                        <LockOpen className="h-3 w-3 mr-0.5" />
+                      ) : (
+                        <Lock className="h-3 w-3 mr-0.5" />
+                      )}
+                      {ev.estado}
+                    </Badge>
+                    <button
+                      type="button"
+                      onClick={() => toggleExpand(ev.id)}
+                      className="h-6 w-6 shrink-0 flex items-center justify-center rounded hover:bg-gray-100 transition-colors"
+                      title={isExpanded ? 'Ocultar registros' : 'Ver registros'}
+                    >
+                      <ChevronDown
+                        className={cn(
+                          'h-4 w-4 text-muted-foreground transition-transform duration-200',
+                          isExpanded && 'rotate-180',
+                        )}
+                      />
+                    </button>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          type="button"
+                          className="h-6 w-6 shrink-0 flex items-center justify-center rounded hover:bg-gray-100 transition-colors"
+                          title="Acciones"
+                        >
+                          <MoreVertical className="h-4 w-4 text-muted-foreground" />
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="text-xs">
+                        <DropdownMenuItem asChild>
+                          <Link href={`/proyectos/evidencias/${ev.id}`}>
+                            <ExternalLink className="h-3.5 w-3.5 mr-2" /> Abrir cuaderno
+                          </Link>
+                        </DropdownMenuItem>
+                        {puedeCerrar && (
+                          <DropdownMenuItem
+                            className="text-orange-700 focus:text-orange-700"
+                            onClick={() => setConfirmCerrar(ev.id)}
+                          >
+                            <Lock className="h-3.5 w-3.5 mr-2" /> Cerrar evidencia
+                          </DropdownMenuItem>
+                        )}
+                        {esAdmin && (
+                          <DropdownMenuItem
+                            className="text-red-600 focus:text-red-600"
+                            onClick={() => setConfirmEliminar(ev.id)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5 mr-2" /> Eliminar
+                          </DropdownMenuItem>
+                        )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+
+                  {/* Una sola línea de datos: fecha, gente, conteos y tipos */}
+                  <div className="flex items-center gap-x-2 gap-y-1 flex-wrap text-[11px] text-muted-foreground pl-6">
+                    <span className="flex items-center gap-1">
+                      <CalendarDays className="h-3 w-3" />
+                      {formatFecha(jornada.fechaTrabajo)}
+                    </span>
+                    {autores && (
+                      <span className="flex items-center gap-1 truncate max-w-[45%] sm:max-w-none">
+                        <Users className="h-3 w-3 shrink-0" /> {autores}
+                      </span>
+                    )}
+                    <span className={cn(ev.registrosCount === 0 && 'text-amber-600')}>
+                      {ev.registrosCount} reg.
+                    </span>
+                    {ev.fotosCount > 0 && (
+                      <span className="flex items-center gap-1">
+                        <ImageIcon className="h-3 w-3" /> {ev.fotosCount}
+                      </span>
+                    )}
+                    {(Object.entries(ev.tipoCount) as [TipoRegistroAvance, number][]).map(
+                      ([tipo, count]) => (
+                        <span
+                          key={tipo}
+                          className={cn(
+                            'text-[9px] px-1.5 py-0.5 rounded border font-medium',
+                            TIPO_COLOR[tipo],
+                          )}
+                        >
+                          {TIPO_REGISTRO_AVANCE_LABELS[tipo]}
+                          {count > 1 && ` ×${count}`}
+                        </span>
+                      ),
+                    )}
                   </div>
                 </div>
 
                 {/* ── Registros expandibles ── */}
                 {isExpanded && (
                   <RegistrosEvidencia evidenciaId={ev.id} jornada={jornada} />
-                )}
-
-                {(puedeCerrar || esAdmin) && (
-                  <div className="px-4 pb-2 flex justify-end gap-2 border-t border-gray-100 pt-2">
-                    {puedeCerrar && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 px-2 text-xs text-orange-600 hover:text-orange-700 hover:bg-orange-50"
-                        onClick={() => setConfirmCerrar(ev.id)}
-                      >
-                        <Lock className="h-3.5 w-3.5 mr-1" /> Cerrar evidencia
-                      </Button>
-                    )}
-                    {esAdmin && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 px-2 text-xs text-red-600 hover:text-red-700 hover:bg-red-50"
-                        onClick={() => setConfirmEliminar(ev.id)}
-                      >
-                        <Trash2 className="h-3.5 w-3.5 mr-1" /> Eliminar
-                      </Button>
-                    )}
-                  </div>
                 )}
               </div>
             )
