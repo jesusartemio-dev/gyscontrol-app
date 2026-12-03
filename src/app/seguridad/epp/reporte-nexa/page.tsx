@@ -17,6 +17,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { RangosRapidosFecha } from '@/components/seguridad/RangosRapidosFecha'
+import { diaIso } from '@/lib/epp/rangosFecha'
 import { AlertTriangle, ArrowLeft, Download, FileSpreadsheet, Loader2, Package } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -46,14 +48,17 @@ interface Respuesta {
   }
 }
 
-const iso = (d: Date) => d.toISOString().slice(0, 10)
 const monto = (n: number | null, m: string) =>
   n == null ? '—' : `${m === 'USD' ? 'US$' : 'S/'} ${n.toFixed(2)}`
 
 export default function ReporteNexaPage() {
   const hoy = new Date()
-  const [desde, setDesde] = useState(iso(new Date(hoy.getFullYear(), 0, 1)))
-  const [hasta, setHasta] = useState(iso(hoy))
+  const [desde, setDesde] = useState(diaIso(new Date(hoy.getFullYear(), 0, 1)))
+  const [hasta, setHasta] = useState(diaIso(hoy))
+
+  // Juntas en un solo render: si no, el atajo pediría el reporte dos veces,
+  // una de ellas con el rango a medio cambiar.
+  const fijarRango = (d: string, h: string) => { setDesde(d); setHasta(h) }
   const [data, setData] = useState<Respuesta | null>(null)
   const [cargando, setCargando] = useState(true)
 
@@ -106,7 +111,9 @@ export default function ReporteNexaPage() {
       </div>
 
       <Card>
-        <CardContent className="flex flex-wrap items-end gap-3 p-4">
+        <CardContent className="space-y-3 p-4">
+          <RangosRapidosFecha desde={desde} hasta={hasta} onChange={fijarRango} />
+          <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1">
             <Label className="text-xs">Desde</Label>
             <Input type="date" className="w-40" value={desde} onChange={e => setDesde(e.target.value)} />
@@ -128,6 +135,7 @@ export default function ReporteNexaPage() {
               )}
             </div>
           )}
+          </div>
         </CardContent>
       </Card>
 

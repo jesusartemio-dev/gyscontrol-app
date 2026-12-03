@@ -23,6 +23,8 @@ import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { Combobox } from '@/components/ui/combobox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { RangosRapidosFecha } from '@/components/seguridad/RangosRapidosFecha'
+import { diaIso } from '@/lib/epp/rangosFecha'
 import {
   AlertTriangle, ArrowLeft, FileSpreadsheet, Loader2, Package, Plus, Save, Trash2, Users,
 } from 'lucide-react'
@@ -94,12 +96,14 @@ interface Asignacion {
   talla: string | null
 }
 
-const iso = (d: Date) => d.toISOString().slice(0, 10)
-
 export default function AsignarEppPage() {
   const hoy = new Date()
-  const [desde, setDesde] = useState(iso(new Date(hoy.getFullYear(), 0, 1)))
-  const [hasta, setHasta] = useState(iso(hoy))
+  const [desde, setDesde] = useState(diaIso(new Date(hoy.getFullYear(), 0, 1)))
+  const [hasta, setHasta] = useState(diaIso(hoy))
+
+  // Las dos fechas juntas: React las agrupa en un solo render, así el atajo no
+  // dispara dos consultas (una con el rango a medio cambiar).
+  const fijarRango = (d: string, h: string) => { setDesde(d); setHasta(h) }
   const [data, setData] = useState<Respuesta | null>(null)
   const [cargando, setCargando] = useState(true)
   const [guardando, setGuardando] = useState(false)
@@ -315,7 +319,9 @@ export default function AsignarEppPage() {
       </div>
 
       <Card>
-        <CardContent className="flex flex-wrap items-end gap-3 p-4">
+        <CardContent className="space-y-3 p-4">
+          <RangosRapidosFecha desde={desde} hasta={hasta} onChange={fijarRango} />
+          <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1">
             <Label className="text-xs">Desde</Label>
             <Input type="date" className="w-40" value={desde} onChange={e => setDesde(e.target.value)} />
@@ -338,6 +344,7 @@ export default function AsignarEppPage() {
               )}
             </div>
           )}
+          </div>
         </CardContent>
       </Card>
 
