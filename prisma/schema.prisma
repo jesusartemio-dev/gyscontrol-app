@@ -5929,6 +5929,15 @@ model CatalogoEPP {
   talla             String?
   unidadId          String
   subcategoria      SubcategoriaEPP
+  /// El sub tipo con las palabras del cliente, para la columna «SUB TIPO DE
+  /// EPP» del reporte de consumo de Nexa. Vacío usa la traducción por defecto
+  /// de `subcategoria` (ver SUBTIPO_NEXA en lib/epp/reporteConsumoEpp).
+  ///
+  /// Existe porque `subcategoria` es más gruesa que lo que pide Nexa —
+  /// `respiratoria` cubre el respirador y el cartucho, que para ellos son dos
+  /// sub tipos — y porque la lista es del cliente: tiene que poder ajustarla
+  /// seguridad desde el catálogo, no un deploy.
+  subtipoNexa       String?
   requiereTalla     Boolean         @default(false)
   // Si requiereTalla=true, qué campo del Empleado consultar para sugerir
   // la talla al hacer la entrega (ej. para casco -> Empleado.tallaCasco).

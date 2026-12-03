@@ -48,6 +48,8 @@ export interface EppExcelRow {
   esConsumible: boolean
   precioReferencial: number | null
   monedaReferencial: string
+  /** Las palabras del cliente para la columna «SUB TIPO DE EPP» del reporte de Nexa. */
+  subtipoNexa: string | null
 }
 
 // Helpers
@@ -118,6 +120,9 @@ export async function descargarPlantillaCatalogoEpp(
     { header: 'Es Consumible',      key: 'esConsumible',      width: 14 },
     { header: 'Precio Referencial', key: 'precioReferencial', width: 18 },
     { header: 'Moneda',             key: 'monedaReferencial', width: 10 },
+    // Va al final a propósito: las validaciones de abajo apuntan a letras de
+    // columna fijas (F, G, H, I, K…), y meterla en el medio las correría.
+    { header: 'Sub tipo Nexa',      key: 'subtipoNexa',       width: 26 },
   ]
   // Header style
   ws.getRow(1).font = { bold: true }
@@ -322,6 +327,7 @@ export async function parsearCatalogoEppExcel(file: File): Promise<{
     const esConsumible = toBool(r['Es Consumible'] ?? r['esConsumible'])
     const precioReferencial = toNumber(r['Precio Referencial'] ?? r['precioReferencial'])
     const monedaReferencial = (cleanStr(r['Moneda'] ?? r['monedaReferencial']) || 'PEN').toUpperCase()
+    const subtipoNexa = cleanOptional(r['Sub tipo Nexa'] ?? r['Sub Tipo Nexa'] ?? r['subtipoNexa'])
 
     // Skip filas totalmente vacías
     if (!codigo && !descripcion && !subRaw && !unidad) return
@@ -346,6 +352,7 @@ export async function parsearCatalogoEppExcel(file: File): Promise<{
       vidaUtilDias, esConsumible,
       precioReferencial,
       monedaReferencial,
+      subtipoNexa,
     })
   })
 
@@ -369,6 +376,7 @@ export interface CatalogoEppExportRow {
   esConsumible: boolean
   precioReferencial: number | null
   monedaReferencial: string
+  subtipoNexa: string | null
   activo: boolean
 }
 
@@ -388,6 +396,7 @@ export function exportarCatalogoEppAExcel(items: CatalogoEppExportRow[]): void {
     'Precio Referencial': i.precioReferencial ?? '',
     'Moneda': i.monedaReferencial,
     'Activo': i.activo ? 'Sí' : 'No',
+    'Sub tipo Nexa': i.subtipoNexa ?? '',
   }))
 
   const ws = XLSX.utils.json_to_sheet(data)
@@ -395,7 +404,7 @@ export function exportarCatalogoEppAExcel(items: CatalogoEppExportRow[]): void {
   ws['!cols'] = [
     { wch: 22 }, { wch: 38 }, { wch: 18 }, { wch: 18 }, { wch: 10 },
     { wch: 28 }, { wch: 12 }, { wch: 14 }, { wch: 16 }, { wch: 16 },
-    { wch: 14 }, { wch: 18 }, { wch: 8 }, { wch: 8 },
+    { wch: 14 }, { wch: 18 }, { wch: 8 }, { wch: 8 }, { wch: 26 },
   ]
   const wb = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(wb, ws, 'Catálogo EPP')

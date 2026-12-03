@@ -89,6 +89,9 @@ export async function POST(req: Request) {
         talla: body.requiereTalla ? body.talla.toString().trim() : null,
         unidadId: body.unidadId,
         subcategoria: body.subcategoria,
+        // Vacío deja que el reporte de Nexa use la traducción por defecto de
+        // la subcategoría; acá va la palabra exacta del cliente cuando difiere.
+        subtipoNexa: body.subtipoNexa?.trim() || null,
         requiereTalla: !!body.requiereTalla,
         tallaCampo: body.requiereTalla ? body.tallaCampo : null,
         vidaUtilDias: body.vidaUtilDias ? Number(body.vidaUtilDias) : null,

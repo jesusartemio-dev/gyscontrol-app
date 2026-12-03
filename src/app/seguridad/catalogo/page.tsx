@@ -15,6 +15,9 @@ import { toast } from 'sonner'
 import Link from 'next/link'
 import ModalImportarCatalogoEPP from '@/components/seguridad/ModalImportarCatalogoEPP'
 import { exportarCatalogoEppAExcel } from '@/lib/utils/catalogoEppExcel'
+// La traducción por defecto de la subcategoría, para mostrar qué saldría en el
+// reporte de Nexa si nadie escribe el sub tipo a mano.
+import { SUBTIPO_NEXA as SUBTIPO_POR_DEFECTO } from '@/lib/epp/reporteConsumoEpp'
 
 const SUBCATEGORIAS = [
   { value: 'cabeza', label: 'Cabeza (cascos)' },
@@ -51,6 +54,7 @@ interface CatalogoEppItem {
   unidadId: string
   unidad: { id: string; nombre: string }
   subcategoria: string
+  subtipoNexa: string | null
   requiereTalla: boolean
   tallaCampo: string | null
   vidaUtilDias: number | null
@@ -69,6 +73,7 @@ interface DraftItem {
   talla: string
   unidadId: string
   subcategoria: string
+  subtipoNexa: string
   requiereTalla: boolean
   tallaCampo: string
   vidaUtilDias: string
@@ -86,6 +91,7 @@ const DRAFT_VACIO: DraftItem = {
   talla: '',
   unidadId: '',
   subcategoria: 'otro',
+  subtipoNexa: '',
   requiereTalla: false,
   tallaCampo: '',
   vidaUtilDias: '',
@@ -156,6 +162,7 @@ export default function CatalogoEppPage() {
       talla: item.talla ?? '',
       unidadId: item.unidadId,
       subcategoria: item.subcategoria,
+      subtipoNexa: item.subtipoNexa ?? '',
       requiereTalla: item.requiereTalla,
       tallaCampo: item.tallaCampo ?? '',
       vidaUtilDias: item.vidaUtilDias?.toString() ?? '',
@@ -188,6 +195,7 @@ export default function CatalogoEppPage() {
         talla: draft.requiereTalla ? draft.talla.trim() : null,
         unidadId: draft.unidadId,
         subcategoria: draft.subcategoria,
+        subtipoNexa: draft.subtipoNexa.trim() || null,
         requiereTalla: draft.requiereTalla,
         tallaCampo: draft.requiereTalla ? draft.tallaCampo : null,
         vidaUtilDias: draft.vidaUtilDias ? Number(draft.vidaUtilDias) : null,
@@ -298,7 +306,15 @@ export default function CatalogoEppPage() {
                     </TableCell>
                     <TableCell className="text-xs">{item.marca || '—'}</TableCell>
                     <TableCell className="text-xs font-mono font-semibold">{item.talla || '—'}</TableCell>
-                    <TableCell><Badge variant="secondary" className="text-[10px]">{item.subcategoria}</Badge></TableCell>
+                    <TableCell>
+                      <Badge variant="secondary" className="text-[10px]">{item.subcategoria}</Badge>
+                      <div
+                        className={`mt-0.5 text-[9px] leading-tight ${item.subtipoNexa ? 'text-foreground' : 'text-muted-foreground italic'}`}
+                        title={item.subtipoNexa ? 'Sub tipo escrito para Nexa' : 'Por defecto, derivado de la subcategoría'}
+                      >
+                        {item.subtipoNexa || SUBTIPO_POR_DEFECTO[item.subcategoria] || 'OTROS EPP'}
+                      </div>
+                    </TableCell>
                     <TableCell className="text-xs">{item.unidad.nombre}</TableCell>
                     <TableCell className="text-xs">{item.requiereTalla ? item.tallaCampo : '—'}</TableCell>
                     <TableCell className="text-right text-xs">
@@ -337,6 +353,21 @@ export default function CatalogoEppPage() {
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>{SUBCATEGORIAS.map(s => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}</SelectContent>
               </Select>
+            </div>
+            <div className="col-span-2 space-y-1">
+              <Label className="text-xs">Sub tipo para el reporte de Nexa</Label>
+              <Input
+                value={draft.subtipoNexa}
+                onChange={e => setDraft(d => ({ ...d, subtipoNexa: e.target.value }))}
+                placeholder={SUBTIPO_POR_DEFECTO[draft.subcategoria] ?? 'OTROS EPP'}
+              />
+              <p className="text-[10px] leading-tight text-muted-foreground">
+                Las palabras exactas del cliente para la columna «SUB TIPO DE EPP».
+                Vacío usa «{SUBTIPO_POR_DEFECTO[draft.subcategoria] ?? 'OTROS EPP'}»,
+                que sale de la subcategoría. Hace falta cuando la subcategoría no
+                alcanza: el respirador y el cartucho son los dos «respiratoria» acá
+                y dos sub tipos distintos para Nexa.
+              </p>
             </div>
             <div className="col-span-2 space-y-1">
               <Label className="text-xs">Descripción *</Label>

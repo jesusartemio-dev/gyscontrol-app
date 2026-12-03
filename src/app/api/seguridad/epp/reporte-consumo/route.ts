@@ -24,7 +24,9 @@ async function cargarFilas(desde: Date, hasta: Date): Promise<FilaConsumoEpp[]> 
     where: { fechaEntrega: { gte: desde, lte: hasta } },
     select: {
       cantidad: true, costoUnitario: true, costoMoneda: true, talla: true, fechaEntrega: true,
-      catalogoEpp: { select: { codigo: true, descripcion: true, marca: true, subcategoria: true } },
+      catalogoEpp: {
+        select: { codigo: true, descripcion: true, marca: true, subcategoria: true, subtipoNexa: true },
+      },
       entrega: {
         select: {
           numero: true,

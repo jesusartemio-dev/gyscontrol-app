@@ -194,4 +194,24 @@ describe('el sub tipo', () => {
     const raro: ItemEntregado = { ...MIGUEL, catalogoEpp: { ...MIGUEL.catalogoEpp, subcategoria: 'inventada' } }
     expect(armarFilasConsumoEpp([raro], PUESTOS)[0].subTipoEpp).toBe('OTROS EPP')
   })
+
+  it('lo que escribió seguridad manda sobre la subcategoría', () => {
+    // El caso que motiva el campo: los dos son `respiratoria` en el catálogo y
+    // para Nexa son sub tipos distintos.
+    const cartucho: ItemEntregado = {
+      ...MIGUEL,
+      catalogoEpp: { codigo: 'CARTUCHO GMC-P100', descripcion: '', marca: 'MSA', subcategoria: 'respiratoria', subtipoNexa: 'CARTUCHO' },
+    }
+    const respirador: ItemEntregado = {
+      ...MIGUEL,
+      catalogoEpp: { codigo: 'RESPIRADOR MEDIA CARA', descripcion: '', marca: 'MSA', subcategoria: 'respiratoria', subtipoNexa: null },
+    }
+    expect(armarFilasConsumoEpp([cartucho], PUESTOS)[0].subTipoEpp).toBe('CARTUCHO')
+    expect(armarFilasConsumoEpp([respirador], PUESTOS)[0].subTipoEpp).toBe('PROTECCIÓN RESPIRATORIA')
+  })
+
+  it('un campo en blanco no deja la columna vacía', () => {
+    const vacio: ItemEntregado = { ...MIGUEL, catalogoEpp: { ...MIGUEL.catalogoEpp, subtipoNexa: '   ' } }
+    expect(armarFilasConsumoEpp([vacio], PUESTOS)[0].subTipoEpp).toBe('CALZADO DE SEGURIDAD')
+  })
 })

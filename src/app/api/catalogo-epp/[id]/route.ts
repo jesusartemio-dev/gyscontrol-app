@@ -62,6 +62,7 @@ export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }
         ...(body.talla !== undefined ? { talla: body.talla?.toString().trim() || null } : {}),
         ...(body.unidadId !== undefined ? { unidadId: body.unidadId } : {}),
         ...(body.subcategoria !== undefined ? { subcategoria: body.subcategoria } : {}),
+        ...(body.subtipoNexa !== undefined ? { subtipoNexa: body.subtipoNexa?.trim() || null } : {}),
         ...(body.requiereTalla !== undefined
           ? {
               requiereTalla: !!body.requiereTalla,

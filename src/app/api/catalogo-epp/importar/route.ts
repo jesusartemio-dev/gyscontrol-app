@@ -21,6 +21,7 @@ interface ItemEntrada {
   esConsumible?: boolean
   precioReferencial?: number | null
   monedaReferencial?: string
+  subtipoNexa?: string | null
 }
 
 interface ResultadoFila {
@@ -99,6 +100,10 @@ export async function POST(req: Request) {
           esConsumible: !!item.esConsumible,
           precioReferencial: item.precioReferencial != null ? Number(item.precioReferencial) : null,
           monedaReferencial: moneda,
+          // Clave condicional: si el archivo no trae la columna, el campo se
+          // deja como está. Escribirlo siempre le borraria a cada EPP el sub
+          // tipo que seguridad escribio a mano, con solo subir un Excel viejo.
+          ...(item.subtipoNexa !== undefined && { subtipoNexa: item.subtipoNexa?.trim() || null }),
         }
 
         // Upsert

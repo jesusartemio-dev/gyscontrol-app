@@ -1,0 +1,14 @@
+-- El sub tipo de EPP con las palabras del cliente, por EPP del catálogo.
+--
+-- La columna «SUB TIPO DE EPP» del reporte de Nexa se derivaba de
+-- `subcategoria`, que es un enum de diez valores por parte del cuerpo
+-- (cabeza, manos, pies…). Eso falla por dos lados: el enum es más grueso que
+-- lo que pide Nexa — `respiratoria` no distingue el respirador del cartucho, y
+-- los dos son sub tipos distintos para ellos — y cambiar la lista exigía una
+-- migración y un deploy por cada palabra, cuando es seguridad quien tiene que
+-- poder ajustarla contra el formato del cliente.
+--
+-- Nullable a propósito: vacío sigue usando la traducción por defecto de la
+-- subcategoría (SUBTIPO_NEXA), así que el reporte no cambia para los 43 EPP ya
+-- cargados hasta que alguien escriba el valor exacto.
+ALTER TABLE "catalogo_epp" ADD COLUMN "subtipoNexa" TEXT;

@@ -31,15 +31,18 @@ export const EMPRESA_GYS = 'G Y S CONTROL INDUSTRIAL'
 export const TIPO_EPP = 'EPP'
 
 /**
- * De la subcategoría del catálogo al sub tipo que escribe Nexa.
+ * El sub tipo por defecto, derivado de la subcategoría del catálogo.
  *
- * PROVISIONAL en los que no están confirmados: de la planilla real solo
- * conocemos «CALZADO DE SEGURIDAD» y «CARTUCHO». El resto es la traducción
- * razonable de nuestras diez subcategorías, y hay que cotejarla con la lista
- * que use seguridad antes del primer envío. Dos avisos sobre el detalle:
- * nuestra subcategoría es más gruesa que la de Nexa — `respiratoria` no
- * distingue el respirador del cartucho — y hay un ítem mal clasificado
- * (RODILLERA está en `pies`), así que el catálogo necesita una pasada.
+ * Es solo el respaldo: lo que manda es `CatalogoEPP.subtipoNexa`, que seguridad
+ * escribe por EPP con las palabras exactas del cliente. Hace falta ese campo
+ * porque la subcategoría es más gruesa que la de Nexa — `respiratoria` cubre el
+ * respirador y el cartucho, que para ellos son dos sub tipos distintos.
+ *
+ * De la planilla real solo están confirmados «CALZADO DE SEGURIDAD» y
+ * «CARTUCHO»; el resto de esta tabla es la traducción razonable de nuestras
+ * diez subcategorías, para que el reporte salga con algo sensato antes de que
+ * seguridad complete el campo. Aparte, hay un ítem mal clasificado (RODILLERA
+ * está en `pies`), así que el catálogo necesita una pasada.
  */
 export const SUBTIPO_NEXA: Record<string, string> = {
   cabeza: 'CASCO DE SEGURIDAD',
@@ -61,7 +64,14 @@ export interface ItemEntregado {
   costoMoneda: string
   talla: string | null
   fechaEntrega: Date
-  catalogoEpp: { codigo: string; descripcion: string; marca: string | null; subcategoria: string }
+  catalogoEpp: {
+    codigo: string
+    descripcion: string
+    marca: string | null
+    subcategoria: string
+    /** Lo que escribió seguridad con las palabras de Nexa; manda sobre la subcategoría. */
+    subtipoNexa?: string | null
+  }
   entrega: {
     numero: string
     empleado: {
@@ -175,7 +185,9 @@ export function armarFilasConsumoEpp(
       puestoTrabajo: puesto,
       eppEntregado: nombreEppEntregado(it.catalogoEpp, it.talla),
       tipoEpp: TIPO_EPP,
-      subTipoEpp: SUBTIPO_NEXA[it.catalogoEpp.subcategoria] ?? SUBTIPO_NEXA.otro,
+      subTipoEpp: it.catalogoEpp.subtipoNexa?.trim()
+        || SUBTIPO_NEXA[it.catalogoEpp.subcategoria]
+        || SUBTIPO_NEXA.otro,
       areaNexa: area,
       empresa,
       _fecha: it.fechaEntrega,
