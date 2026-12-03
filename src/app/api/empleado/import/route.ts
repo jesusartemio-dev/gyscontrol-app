@@ -5,9 +5,21 @@ import { prisma } from '@/lib/prisma'
 // justo la diferencia que hacía que un archivo sin columna Estado reactivara
 // a los cesados.
 import type { EmpleadoImportado } from '@/lib/utils/empleadoExcel'
+import { getServerSession } from 'next-auth'
+import { authOptions } from '@/lib/auth'
+import { tieneRol } from '@/lib/auth/roles'
+import { ROLES_FICHA_COMPLETA } from '@/lib/auth/empleadoAcceso'
 
 export async function POST(request: Request) {
   try {
+    const session = await getServerSession(authOptions)
+    if (!session?.user?.id) {
+      return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
+    }
+    if (!tieneRol(session, ROLES_FICHA_COMPLETA)) {
+      return NextResponse.json({ error: 'Sin permisos para importar personal' }, { status: 403 })
+    }
+
     const { empleados } = await request.json() as { empleados: EmpleadoImportado[] }
 
     if (!Array.isArray(empleados) || empleados.length === 0) {

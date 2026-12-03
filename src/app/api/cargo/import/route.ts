@@ -1,5 +1,9 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { getServerSession } from 'next-auth'
+import { authOptions } from '@/lib/auth'
+import { tieneRol } from '@/lib/auth/roles'
+import { ROLES_CATALOGO_RRHH } from '@/lib/auth/empleadoAcceso'
 
 interface CargoImportado {
   nombre: string
@@ -10,6 +14,14 @@ interface CargoImportado {
 
 export async function POST(request: Request) {
   try {
+    const session = await getServerSession(authOptions)
+    if (!session?.user?.id) {
+      return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
+    }
+    if (!tieneRol(session, ROLES_CATALOGO_RRHH)) {
+      return NextResponse.json({ error: 'Sin permisos' }, { status: 403 })
+    }
+
     const { cargos } = await request.json() as { cargos: CargoImportado[] }
 
     if (!Array.isArray(cargos) || cargos.length === 0) {

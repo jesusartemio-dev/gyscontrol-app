@@ -1,8 +1,20 @@
 import { prisma } from '@/lib/prisma'
+import { getServerSession } from 'next-auth'
+import { authOptions } from '@/lib/auth'
+import { tieneRol } from '@/lib/auth/roles'
+import { ROLES_CATALOGO_RRHH, ROLES_FICHA_BASICA } from '@/lib/auth/empleadoAcceso'
 import { NextResponse } from 'next/server'
 
 export async function GET() {
   try {
+    const session = await getServerSession(authOptions)
+    if (!session?.user?.id) {
+      return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
+    }
+    if (!tieneRol(session, ROLES_FICHA_BASICA)) {
+      return NextResponse.json({ error: 'Sin permisos' }, { status: 403 })
+    }
+
     const data = await prisma.cargo.findMany({
       orderBy: { nombre: 'asc' },
       include: {
@@ -20,6 +32,14 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    const session = await getServerSession(authOptions)
+    if (!session?.user?.id) {
+      return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
+    }
+    if (!tieneRol(session, ROLES_CATALOGO_RRHH)) {
+      return NextResponse.json({ error: 'Sin permisos' }, { status: 403 })
+    }
+
     const body = await req.json()
 
     // Verificar si ya existe un cargo con ese nombre

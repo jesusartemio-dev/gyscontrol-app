@@ -1,36 +1,28 @@
 import { prisma } from '@/lib/prisma'
 import { NextResponse } from 'next/server'
+import { getServerSession } from 'next-auth'
+import { authOptions } from '@/lib/auth'
+import { tieneRol } from '@/lib/auth/roles'
+import {
+  CAMPOS_TALLA, INCLUDE_FICHA_COMPLETA, ROLES_FICHA_BASICA, ROLES_FICHA_COMPLETA,
+  SELECT_FICHA_BASICA,
+} from '@/lib/auth/empleadoAcceso'
 
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
+    const session = await getServerSession(authOptions)
+    if (!session?.user?.id) {
+      return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
+    }
+    if (!tieneRol(session, ROLES_FICHA_BASICA)) {
+      return NextResponse.json({ error: 'Sin permisos para ver el personal' }, { status: 403 })
+    }
+    const completa = tieneRol(session, ROLES_FICHA_COMPLETA)
+
     const { id } = await params
     const data = await prisma.empleado.findUnique({
       where: { id },
-      include: {
-        cargo: true,
-        departamento: true,
-        user: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-            role: true,
-            image: true,
-          }
-        },
-        recursoComposiciones: {
-          include: {
-            recurso: {
-              select: {
-                id: true,
-                nombre: true,
-                tipo: true,
-                costoHora: true,
-              }
-            }
-          }
-        }
-      }
+      ...(completa ? { include: INCLUDE_FICHA_COMPLETA } : { select: SELECT_FICHA_BASICA }),
     })
 
     if (!data) {
@@ -46,8 +38,28 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
 
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
+    const session = await getServerSession(authOptions)
+    if (!session?.user?.id) {
+      return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
+    }
+    if (!tieneRol(session, ROLES_FICHA_BASICA)) {
+      return NextResponse.json({ error: 'Sin permisos para editar el personal' }, { status: 403 })
+    }
+
     const { id } = await params
     const body = await req.json()
+
+    // Seguridad mantiene las tallas desde /seguridad/empleados; el resto de la
+    // ficha —sueldo, régimen, fechas, documentos— es solo de RRHH.
+    if (!tieneRol(session, ROLES_FICHA_COMPLETA)) {
+      const ajenos = Object.keys(body).filter(k => !CAMPOS_TALLA.includes(k as any))
+      if (ajenos.length) {
+        return NextResponse.json(
+          { error: `Solo se pueden editar las tallas. Sobra: ${ajenos.join(', ')}` },
+          { status: 403 }
+        )
+      }
+    }
 
     const updateData: Record<string, unknown> = {}
 
@@ -101,6 +113,14 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 
 export async function DELETE(_: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
+    const session = await getServerSession(authOptions)
+    if (!session?.user?.id) {
+      return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
+    }
+    if (!tieneRol(session, ROLES_FICHA_COMPLETA)) {
+      return NextResponse.json({ error: 'Sin permisos para borrar fichas de personal' }, { status: 403 })
+    }
+
     const { id } = await params
 
     // Verificar si tiene composiciones de recurso asociadas

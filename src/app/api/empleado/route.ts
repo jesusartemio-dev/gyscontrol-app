@@ -1,40 +1,38 @@
 import { prisma } from '@/lib/prisma'
 import { NextResponse } from 'next/server'
+import { getServerSession } from 'next-auth'
+import { authOptions } from '@/lib/auth'
+import { tieneRol } from '@/lib/auth/roles'
+import {
+  INCLUDE_FICHA_COMPLETA, ROLES_FICHA_BASICA, ROLES_FICHA_COMPLETA, SELECT_FICHA_BASICA,
+} from '@/lib/auth/empleadoAcceso'
 
 export async function GET(req: Request) {
   try {
+    const session = await getServerSession(authOptions)
+    if (!session?.user?.id) {
+      return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
+    }
+
     const { searchParams } = new URL(req.url)
     const userId = searchParams.get('userId')
+
+    // Consultar la ficha propia siempre se puede, aunque el rol no tenga
+    // acceso a la lista: es su dato.
+    const esPropia = !!userId && userId === session.user.id
+    if (!esPropia && !tieneRol(session, ROLES_FICHA_BASICA)) {
+      return NextResponse.json({ error: 'Sin permisos para ver el personal' }, { status: 403 })
+    }
+
+    // La parte económica (sueldos, tarifa) y los datos de casa solo salen para
+    // RRHH. El resto de la aplicación necesita la lista, no la planilla.
+    const completa = tieneRol(session, ROLES_FICHA_COMPLETA)
 
     const where = userId ? { userId } : {}
 
     const data = await prisma.empleado.findMany({
       where,
-      include: {
-        cargo: true,
-        departamento: true,
-        user: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-            role: true,
-            image: true,
-          }
-        },
-        recursoComposiciones: {
-          include: {
-            recurso: {
-              select: {
-                id: true,
-                nombre: true,
-                tipo: true,
-                costoHora: true,
-              }
-            }
-          }
-        }
-      },
+      ...(completa ? { include: INCLUDE_FICHA_COMPLETA } : { select: SELECT_FICHA_BASICA }),
       orderBy: [
         { activo: 'desc' },
         { user: { name: 'asc' } }
@@ -49,6 +47,14 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    const session = await getServerSession(authOptions)
+    if (!session?.user?.id) {
+      return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
+    }
+    if (!tieneRol(session, ROLES_FICHA_COMPLETA)) {
+      return NextResponse.json({ error: 'Sin permisos para crear fichas de personal' }, { status: 403 })
+    }
+
     const body = await req.json()
 
     // Verificar si ya existe un empleado para este usuario

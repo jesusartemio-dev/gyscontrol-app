@@ -6,7 +6,11 @@ import { redirect } from 'next/navigation'
 import PersonalClient from '@/components/PersonalClient'
 import type { RolUsuario } from '@/types/modelos'
 
-const ALLOWED_ROLES: RolUsuario[] = ['admin', 'gerente']
+// El rol `rrhh` es el que habilita esta pantalla: es la gente que mantiene las
+// fichas. Va por rol y no por la sección `administracion` a propósito —
+// administración ve asistencia y los catálogos de cargos, pero la ficha con
+// sueldos es de RRHH, y quien deba entrar lleva el rol puesto.
+const ALLOWED_ROLES: RolUsuario[] = ['admin', 'gerente', 'rrhh']
 
 export default async function PersonalPage() {
   const session = await getServerSession(authOptions)
