@@ -398,6 +398,8 @@ export default function Sidebar() {
             { href: '/seguridad/catalogo', label: 'Catálogo EPP', icon: Package },
             { href: '/seguridad/stock', label: 'Stock EPP', icon: Warehouse },
             { href: '/seguridad/entregas', label: 'Entregas', icon: ClipboardList },
+            { href: '/seguridad/epp/asignar', label: 'Asignar EPP comprado', icon: PackageCheck },
+            { href: '/seguridad/epp/reporte-nexa', label: 'Consumo EPP (Nexa)', icon: FileSpreadsheet },
             { href: '/seguridad/reposiciones', label: 'Reposiciones', icon: Clock },
           ],
         },

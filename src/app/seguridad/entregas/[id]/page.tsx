@@ -10,7 +10,10 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { ArrowLeft, Loader2, Building2, User, Calendar, ClipboardList, MoreVertical, RotateCcw, ArrowDownToLine, AlertTriangle, XCircle } from 'lucide-react'
+import { Input } from '@/components/ui/input'
+import { Combobox } from '@/components/ui/combobox'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { ArrowLeft, Loader2, Building2, User, Calendar, ClipboardList, MoreVertical, RotateCcw, ArrowDownToLine, AlertTriangle, XCircle, Pencil, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 
 interface EntregaDetalle {
@@ -32,6 +35,8 @@ interface EntregaDetalle {
     user: { name: string; email: string }
   }
   almacen: { nombre: string }
+  proyectoId: string | null
+  centroCostoId: string | null
   proyecto: { codigo: string; nombre: string } | null
   centroCosto: { nombre: string } | null
   entregadoPor: { name: string }
@@ -44,6 +49,8 @@ interface EntregaDetalle {
     fechaReposicionEstimada: string | null
     estado: string
     observaciones: string | null
+    /** `true` cuando el item se cargo desde una compra y nunca descontó stock. */
+    sinMovimientoStock: boolean
     catalogoEpp: {
       codigo: string
       descripcion: string
@@ -61,6 +68,20 @@ const formatCosto = (monto: number | null, moneda: string) => {
   if (monto == null) return '—'
   const sym = moneda === 'USD' ? 'US$' : 'S/'
   return `${sym} ${monto.toFixed(2)}`
+}
+
+interface Opciones {
+  empleados: Array<{ id: string; documentoIdentidad: string | null; cargo: { nombre: string } | null; user: { name: string } }>
+  proyectos: Array<{ id: string; codigo: string; nombre: string }>
+  centros: Array<{ id: string; nombre: string }>
+}
+
+interface DraftCorreccion {
+  empleadoId: string
+  fechaEntrega: string
+  /** `proyecto:<id>` | `centro:<id>` | `__ninguna__` — son excluyentes. */
+  imputacion: string
+  observaciones: string
 }
 
 type AccionTipo = 'renovar' | 'devolver' | 'perdido' | 'dañado' | 'baja'
@@ -88,6 +109,13 @@ export default function EntregaEppDetallePage({ params }: { params: Promise<{ id
   const [accionModal, setAccionModal] = useState<{ itemId: string; itemDesc: string; accion: AccionTipo } | null>(null)
   const [accionObs, setAccionObs] = useState('')
   const [accionLoading, setAccionLoading] = useState(false)
+  // Corregir y borrar: el error tipico al cargar el historico desde las
+  // compras es haberle asignado el EPP a la persona equivocada.
+  const [corregirOpen, setCorregirOpen] = useState(false)
+  const [borrarOpen, setBorrarOpen] = useState(false)
+  const [guardando, setGuardando] = useState(false)
+  const [opciones, setOpciones] = useState<Opciones>({ empleados: [], proyectos: [], centros: [] })
+  const [draft, setDraft] = useState<DraftCorreccion>({ empleadoId: '', fechaEntrega: '', imputacion: '__ninguna__', observaciones: '' })
 
   const cargar = async () => {
     setLoading(true)
@@ -103,6 +131,80 @@ export default function EntregaEppDetallePage({ params }: { params: Promise<{ id
   }
 
   useEffect(() => { cargar() }, [id])
+
+  // Las listas se piden al abrir el modal y no al entrar a la pagina: corregir
+  // una entrega es la excepcion, no lo que se viene a hacer aca.
+  useEffect(() => {
+    if (!corregirOpen || opciones.empleados.length) return
+    const traer = async () => {
+      try {
+        const [emp, proy, cc] = await Promise.all([
+          fetch('/api/empleado'),
+          fetch('/api/proyectos?fields=id,codigo,nombre&estadosActivos=true'),
+          fetch('/api/centro-costo?activo=true'),
+        ])
+        setOpciones({
+          empleados: emp.ok ? await emp.json() : [],
+          proyectos: proy.ok ? await proy.json() : [],
+          centros: cc.ok ? await cc.json() : [],
+        })
+      } catch {
+        toast.error('No se pudieron cargar las listas')
+      }
+    }
+    traer()
+  }, [corregirOpen, opciones.empleados.length])
+
+  const abrirCorregir = () => {
+    if (!data) return
+    setDraft({
+      empleadoId: data.empleado.id,
+      fechaEntrega: data.fechaEntrega.slice(0, 10),
+      imputacion: data.proyecto ? `proyecto:${data.proyectoId ?? ''}` : data.centroCosto ? `centro:${data.centroCostoId ?? ''}` : '__ninguna__',
+      observaciones: data.observaciones ?? '',
+    })
+    setCorregirOpen(true)
+  }
+
+  const guardarCorreccion = async () => {
+    setGuardando(true)
+    try {
+      const res = await fetch(`/api/entrega-epp/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          empleadoId: draft.empleadoId,
+          fechaEntrega: draft.fechaEntrega || undefined,
+          observaciones: draft.observaciones,
+          proyectoId: draft.imputacion.startsWith('proyecto:') ? draft.imputacion.slice(9) : null,
+          centroCostoId: draft.imputacion.startsWith('centro:') ? draft.imputacion.slice(7) : null,
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error)
+      toast.success(json.message)
+      setCorregirOpen(false)
+      cargar()
+    } catch (e: any) {
+      toast.error(e?.message || 'No se pudo corregir la entrega')
+    } finally {
+      setGuardando(false)
+    }
+  }
+
+  const borrarEntrega = async () => {
+    setGuardando(true)
+    try {
+      const res = await fetch(`/api/entrega-epp/${id}`, { method: 'DELETE' })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error)
+      toast.success(json.message)
+      window.location.href = '/seguridad/entregas'
+    } catch (e: any) {
+      toast.error(e?.message || 'No se pudo borrar la entrega')
+      setGuardando(false)
+    }
+  }
 
   const ejecutarAccion = async () => {
     if (!accionModal) return
@@ -158,6 +260,12 @@ export default function EntregaEppDetallePage({ params }: { params: Promise<{ id
           </div>
           <p className="text-sm text-muted-foreground">Entrega de EPPs · {formatFecha(data.fechaEntrega)}</p>
         </div>
+        <Button variant="outline" size="sm" onClick={abrirCorregir}>
+          <Pencil className="mr-1.5 h-3.5 w-3.5" /> Corregir
+        </Button>
+        <Button variant="outline" size="sm" className="text-red-600 hover:text-red-700" onClick={() => setBorrarOpen(true)}>
+          <Trash2 className="mr-1.5 h-3.5 w-3.5" /> Borrar
+        </Button>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -313,6 +421,122 @@ export default function EntregaEppDetallePage({ params }: { params: Promise<{ id
             >
               {accionLoading && <Loader2 className="h-4 w-4 animate-spin mr-1" />}
               Confirmar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Corregir: a quien, cuando y contra que proyecto. La cantidad y el EPP
+          no se editan porque mueven stock; para eso se borra y se rehace. */}
+      <Dialog open={corregirOpen} onOpenChange={setCorregirOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Corregir entrega {data.numero}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="space-y-1.5">
+              <Label>Trabajador</Label>
+              <Combobox
+                options={opciones.empleados.map(e => ({
+                  value: e.id,
+                  label: e.user.name,
+                  description: [e.documentoIdentidad, e.cargo?.nombre].filter(Boolean).join(' · ') || undefined,
+                }))}
+                value={draft.empleadoId}
+                onValueChange={v => setDraft(d => ({ ...d, empleadoId: v }))}
+                placeholder={opciones.empleados.length ? 'Seleccionar trabajador...' : 'Cargando...'}
+                searchPlaceholder="Buscar por nombre o DNI..."
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Fecha de entrega</Label>
+              <Input
+                type="date"
+                value={draft.fechaEntrega}
+                onChange={e => setDraft(d => ({ ...d, fechaEntrega: e.target.value }))}
+              />
+              <p className="text-xs text-muted-foreground">
+                Define en qué hoja del reporte mensual cae esta entrega.
+              </p>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Imputación</Label>
+              <Select
+                value={draft.imputacion}
+                onValueChange={v => setDraft(d => ({ ...d, imputacion: v }))}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Sin imputar" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__ninguna__">Sin imputar</SelectItem>
+                  {opciones.proyectos.map(p => (
+                    <SelectItem key={p.id} value={`proyecto:${p.id}`}>
+                      {p.codigo} — {p.nombre}
+                    </SelectItem>
+                  ))}
+                  {opciones.centros.map(c => (
+                    <SelectItem key={c.id} value={`centro:${c.id}`}>
+                      Centro de costo: {c.nombre}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                El proyecto da el área Nexa y el puesto del reporte de consumo.
+              </p>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Observaciones</Label>
+              <Textarea
+                value={draft.observaciones}
+                onChange={e => setDraft(d => ({ ...d, observaciones: e.target.value }))}
+                rows={2}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCorregirOpen(false)} disabled={guardando}>
+              Cancelar
+            </Button>
+            <Button onClick={guardarCorreccion} disabled={guardando || !draft.empleadoId}>
+              {guardando && <Loader2 className="h-4 w-4 animate-spin mr-1" />}
+              Guardar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={borrarOpen} onOpenChange={setBorrarOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Borrar la entrega {data.numero}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 py-2 text-sm">
+            <p>
+              Se borran la entrega y sus {data.items.length} {data.items.length === 1 ? 'ítem' : 'ítems'},
+              y dejan de salir en el reporte de consumo y en la ficha de {data.empleado.user.name}.
+            </p>
+            {data.items.some(i => !i.sinMovimientoStock) ? (
+              <p className="rounded-md bg-blue-50 p-2 text-blue-900">
+                El stock se devuelve al almacén {data.almacen.nombre} como una devolución, solo
+                por los ítems que lo descontaron.
+              </p>
+            ) : (
+              <p className="rounded-md bg-muted p-2 text-muted-foreground">
+                Esta entrega no movió stock (se cargó desde la compra), así que no hay nada que
+                devolver al almacén.
+              </p>
+            )}
+            <p className="text-muted-foreground">No se puede deshacer.</p>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setBorrarOpen(false)} disabled={guardando}>
+              Cancelar
+            </Button>
+            <Button className="bg-red-600 hover:bg-red-700" onClick={borrarEntrega} disabled={guardando}>
+              {guardando && <Loader2 className="h-4 w-4 animate-spin mr-1" />}
+              Borrar entrega
             </Button>
           </DialogFooter>
         </DialogContent>
