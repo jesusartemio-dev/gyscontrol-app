@@ -23,6 +23,7 @@ export interface IAFeatureFlags {
   verificarCotizacionProyecto: boolean
   cronogramaPlanificacionIA: boolean
   documentosCobroIA: boolean
+  pedidoDesdeArchivo: boolean
 }
 
 const DEFAULT_FLAGS: IAFeatureFlags = {
@@ -41,6 +42,7 @@ const DEFAULT_FLAGS: IAFeatureFlags = {
   verificarCotizacionProyecto: true,
   cronogramaPlanificacionIA: true,
   documentosCobroIA: true,
+  pedidoDesdeArchivo: true,
 }
 
 function parseFlags(raw: unknown): IAFeatureFlags {
@@ -62,6 +64,7 @@ function parseFlags(raw: unknown): IAFeatureFlags {
     verificarCotizacionProyecto: typeof obj.verificarCotizacionProyecto === 'boolean' ? obj.verificarCotizacionProyecto : DEFAULT_FLAGS.verificarCotizacionProyecto,
     cronogramaPlanificacionIA: typeof obj.cronogramaPlanificacionIA === 'boolean' ? obj.cronogramaPlanificacionIA : DEFAULT_FLAGS.cronogramaPlanificacionIA,
     documentosCobroIA: typeof obj.documentosCobroIA === 'boolean' ? obj.documentosCobroIA : DEFAULT_FLAGS.documentosCobroIA,
+    pedidoDesdeArchivo: typeof obj.pedidoDesdeArchivo === 'boolean' ? obj.pedidoDesdeArchivo : DEFAULT_FLAGS.pedidoDesdeArchivo,
   }
 }
 

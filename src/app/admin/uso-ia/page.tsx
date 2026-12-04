@@ -27,6 +27,7 @@ import {
   Download,
   FileCheck,
   Calendar,
+  Camera,
 } from 'lucide-react'
 import {
   BarChart,
@@ -102,6 +103,7 @@ interface IAFeatureFlags {
   importarValorizacionIA: boolean
   verificarCotizacionProyecto: boolean
   cronogramaPlanificacionIA: boolean
+  pedidoDesdeArchivo: boolean
 }
 
 const FEATURE_DEFS: { key: keyof IAFeatureFlags; label: string; desc: string; icon: React.ElementType }[] = [
@@ -119,6 +121,7 @@ const FEATURE_DEFS: { key: keyof IAFeatureFlags; label: string; desc: string; ic
   { key: 'importarValorizacionIA', label: 'Importar Valorización con IA', desc: 'Interpretación automática de documentos de valorización del cliente para crear o verificar valorizaciones', icon: FileSpreadsheet },
   { key: 'verificarCotizacionProyecto', label: 'Verificar Cotización de Proyecto', desc: 'Extracción y verificación de totales de la Propuesta Económica origen contra costos reales del proyecto', icon: FileCheck },
   { key: 'cronogramaPlanificacionIA', label: 'Cronograma — Planificación IA', desc: 'Generación de cronograma con IA desde el catálogo de servicios (zonas de CON, familias de PRO)', icon: Calendar },
+  { key: 'pedidoDesdeArchivo', label: 'Pedido desde foto o Excel', desc: 'Lectura de listas de materiales escritas a mano, fotos o Excel para armar los ítems de un pedido urgente de campo', icon: Camera },
 ]
 
 const MONTH_NAMES = [

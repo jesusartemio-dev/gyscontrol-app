@@ -70,6 +70,7 @@ import {
   Copy,
   MessageCircle,
   AlignJustify,
+  Camera,
 } from 'lucide-react'
 import Link from 'next/link'
 import type { Proyecto, PedidoEquipo } from '@/types'
@@ -80,6 +81,8 @@ import TipoItemBadge from '@/components/shared/TipoItemBadge'
 import { CONTENEDOR_TABLA_SCROLL, CABECERA_FIJA, CABECERA_FIJA_PAGINA } from '@/hooks/useVistaCompacta'
 import PedidoEquipoEditModal from '@/components/equipos/PedidoEquipoEditModal'
 import { PedidoItemDirectoModal } from '@/components/equipos/PedidoItemDirectoModal'
+import { PedidoDesdeArchivoModal } from '@/components/equipos/PedidoDesdeArchivoModal'
+import { ROLES_ITEM_PEDIDO } from '@/lib/pedidos/rolesPedidoArchivo'
 import { AgregarDeListaModal } from '@/components/equipos/AgregarDeListaModal'
 import { useDeleteWithValidation } from '@/hooks/useDeleteWithValidation'
 import { DeleteWithValidationDialog } from '@/components/DeleteWithValidationDialog'
@@ -198,6 +201,7 @@ export default function ProjectPedidoDetailPage({ params }: PageProps) {
   const [showEditModal, setShowEditModal] = useState(false)
   const [showItemDirectoModal, setShowItemDirectoModal] = useState(false)
   const [modoItemDirecto, setModoItemDirecto] = useState<'catalogo' | 'libre'>('catalogo')
+  const [showDesdeArchivo, setShowDesdeArchivo] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   // Vista de ítems: 'compacta' (campo: qué es, cuánto pedido/llegó y cuándo; sin
   // costos ni acciones) o 'completa'. Se recuerda; la primera vez, en celular arranca compacta.
@@ -1208,6 +1212,28 @@ export default function ProjectPedidoDetailPage({ params }: PageProps) {
                     </TooltipContent>
                   )}
                 </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-6 text-[10px] gap-1 border-blue-300 text-blue-700 hover:bg-blue-50"
+                        onClick={() => setShowDesdeArchivo(true)}
+                        disabled={!tieneRol(session, ROLES_ITEM_PEDIDO)}
+                      >
+                        <Camera className="h-3 w-3" /> Desde foto o Excel
+                      </Button>
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    <p className="text-xs">
+                      {tieneRol(session, ROLES_ITEM_PEDIDO)
+                        ? 'Lee una lista escrita a mano, una captura, un PDF o un Excel y arma los ítems'
+                        : 'No tienes permiso para agregar ítems'}
+                    </p>
+                  </TooltipContent>
+                </Tooltip>
               </TooltipProvider>
             </div>
           </div>
@@ -1566,6 +1592,18 @@ export default function ProjectPedidoDetailPage({ params }: PageProps) {
         modo={modoItemDirecto}
         onCreated={async () => {
           // Refresh pedido data
+          const pedidoData = await getPedidoEquipoById(pedidoId)
+          if (pedidoData) setPedido(pedidoData)
+        }}
+      />
+
+      {/* Lista de materiales leída de una foto, un PDF o un Excel */}
+      <PedidoDesdeArchivoModal
+        open={showDesdeArchivo}
+        onClose={() => setShowDesdeArchivo(false)}
+        modo="agregar"
+        pedidoId={pedidoId}
+        onCreated={async () => {
           const pedidoData = await getPedidoEquipoById(pedidoId)
           if (pedidoData) setPedido(pedidoData)
         }}

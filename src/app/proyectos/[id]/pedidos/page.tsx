@@ -73,6 +73,7 @@ import {
   GripVertical,
   AlignJustify,
   List,
+  Camera,
 } from 'lucide-react'
 import { useVistaCompacta, CONTENEDOR_TABLA_SCROLL, CABECERA_FIJA, CABECERA_FIJA_PAGINA } from '@/hooks/useVistaCompacta'
 import { BarraAvance } from '@/components/shared/BarraAvance'
@@ -129,6 +130,9 @@ function entregaDeLogistica(pedido: any) {
 import Link from 'next/link'
 import PedidoEquipoModalCrear from '@/components/equipos/PedidoEquipoModalCrear'
 import ModalPedidoUrgente from '@/components/logistica/ModalPedidoUrgente'
+import { PedidoDesdeArchivoModal } from '@/components/equipos/PedidoDesdeArchivoModal'
+import { ROLES_ITEM_PEDIDO } from '@/lib/pedidos/rolesPedidoArchivo'
+import { tieneRol } from '@/lib/auth/roles'
 import { useDeleteWithValidation } from '@/hooks/useDeleteWithValidation'
 import { DeleteWithValidationDialog } from '@/components/DeleteWithValidationDialog'
 
@@ -768,6 +772,7 @@ export default function PedidosProyectoPage() {
   const [proyecto, setProyecto] = useState<Proyecto | null>(null)
   const [loading, setLoading] = useState(true)
   const [showModalUrgente, setShowModalUrgente] = useState(false)
+  const [showUrgenteFoto, setShowUrgenteFoto] = useState(false)
 
   const cargarDatos = async () => {
     try {
@@ -877,6 +882,18 @@ export default function PedidosProyectoPage() {
             <Zap className="h-3 w-3 mr-1" />
             Pedido Urgente
           </Button>
+          {tieneRol(session, ROLES_ITEM_PEDIDO) && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setShowUrgenteFoto(true)}
+              className="h-7 text-xs border-red-300 text-red-700 hover:bg-red-50"
+              title="Crea el pedido urgente y sus ítems leyendo una foto de la lista, un PDF o un Excel"
+            >
+              <Camera className="h-3 w-3 mr-1" />
+              Urgente desde foto
+            </Button>
+          )}
           <PedidoEquipoModalCrear
             listas={listas}
             proyectoId={proyectoId}
@@ -893,6 +910,16 @@ export default function PedidosProyectoPage() {
         proyectoId={proyectoId}
         onRefresh={cargarDatos}
         loading={loading}
+      />
+
+      <PedidoDesdeArchivoModal
+        open={showUrgenteFoto}
+        onClose={() => setShowUrgenteFoto(false)}
+        onCreated={cargarDatos}
+        modo="crear"
+        proyectoId={proyectoId}
+        proyectoNombre={proyecto ? `${proyecto.codigo} — ${proyecto.nombre}` : undefined}
+        redirectBase={`/proyectos/${proyectoId}/pedidos`}
       />
 
       <ModalPedidoUrgente

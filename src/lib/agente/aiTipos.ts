@@ -45,6 +45,8 @@ export const TIPO_INFO: Record<string, TipoInfo> = {
   // Valorizaciones IA
   'valorizacion-import-ia':     { label: 'Importar Valorización con IA',    color: '#0d9488' }, // teal-600
   'valorizacion-verificar-ia':  { label: 'Verificar Valorización con IA',   color: '#0f766e' }, // teal-700
+  // Pedidos de campo
+  'pedido-desde-archivo':       { label: 'Pedido desde foto o Excel',       color: '#d97706' }, // amber-600
 }
 
 // Prefix-based fallback rules for dynamic tipo codes like 'pets.etapa.A'

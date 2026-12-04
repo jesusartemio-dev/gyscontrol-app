@@ -19,6 +19,7 @@ export type AITask =
   | 'ssoma-document'    // SSOMA: PETS, PAR, PLAN_EMERGENCIA (procedimientos técnicos)
   | 'ssoma-epp'         // SSOMA: MATRIZ_EPP (listas de EPP por rol, formulaico)
   | 'cronograma-planificacion-ia' // Cronograma: propuesta de zonas CON / familias PRO / cantidades sugeridas
+  | 'pedido-campo'       // Foto de lista a mano / Excel → ítems de pedido urgente
 
 const TASK_DEFAULTS: Record<AITask, string> = {
   'chat': MODELS.sonnet,
@@ -31,6 +32,10 @@ const TASK_DEFAULTS: Record<AITask, string> = {
   'ssoma-document': MODELS.sonnet, // Procedimientos técnicos de seguridad → Sonnet
   'ssoma-epp': MODELS.haiku,       // Listas de EPP por rol (referencia estándar) → Haiku
   'cronograma-planificacion-ia': MODELS.sonnet, // Agrupación de zonas/familias → razonamiento, no solo extracción
+  // Sonnet y no Haiku: lo que se lee es letra manuscrita de obra, con medidas y
+  // calibres donde un dígito mal leído compra el material equivocado. Es el
+  // caso donde ahorrar en el modelo sale caro. (override: AI_PEDIDO_CAMPO_MODEL)
+  'pedido-campo': MODELS.sonnet,
 }
 
 // Environment variable overrides (change model without redeploying)
@@ -45,6 +50,7 @@ const ENV_OVERRIDES: Record<AITask, string | undefined> = {
   'ssoma-document': process.env.AI_SSOMA_DOCUMENT_MODEL,
   'ssoma-epp': process.env.AI_SSOMA_EPP_MODEL,
   'cronograma-planificacion-ia': process.env.AI_CRONOGRAMA_MODEL,
+  'pedido-campo': process.env.AI_PEDIDO_CAMPO_MODEL,
 }
 
 /**
