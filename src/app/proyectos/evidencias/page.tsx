@@ -427,6 +427,7 @@ function EvidenciasAvanceListaContenido() {
             hasta={filtroFechaHasta}
             onChange={fijarRango}
             semanas
+            todo
           />
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="space-y-1">
@@ -503,7 +504,9 @@ function EvidenciasAvanceListaContenido() {
         </div>
       ) : evidencias.length === 0 ? (
         <div className="py-16 text-center text-sm text-muted-foreground">
-          No hay jornadas en el rango seleccionado.
+          {filtroFechaDesde || filtroFechaHasta
+            ? 'No hay jornadas en el rango seleccionado.'
+            : 'No hay jornadas registradas.'}
         </div>
       ) : (
         <div className="space-y-2">
@@ -691,6 +694,13 @@ function EvidenciasAvanceListaContenido() {
               </div>
             )
           })}
+          {evidencias.length >= 300 && (
+            // El endpoint corta en 300 jornadas. Sin avisar, "Todo" parecería
+            // mostrar toda la historia cuando en realidad son las más recientes.
+            <p className="py-2 text-center text-xs text-muted-foreground">
+              Se muestran las 300 jornadas más recientes. Acota el rango para ver las anteriores.
+            </p>
+          )}
         </div>
       )}
 

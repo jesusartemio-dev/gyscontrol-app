@@ -8,7 +8,7 @@ import { ROLES_PERMITIDOS, ROLES_LECTURA } from '@/lib/auth/rolesEvidenciaProyec
 import type { Prisma } from '@prisma/client'
 
 /**
- * GET /api/proyectos/evidencias/rango?fechaDesde=YYYY-MM-DD&fechaHasta=YYYY-MM-DD[&proyectoId=][&estado=]
+ * GET /api/proyectos/evidencias/rango[?fechaDesde=YYYY-MM-DD][&fechaHasta=YYYY-MM-DD][&proyectoId=][&estado=]
  *
  * Vista día a día: una entrada por cada jornada de campo del rango (con o sin
  * evidencia), a diferencia de GET /api/proyectos/evidencias que solo lista
@@ -29,20 +29,24 @@ export async function GET(req: NextRequest) {
     const fechaHastaParam = searchParams.get('fechaHasta')
     const estadoParam = searchParams.get('estado')
 
-    if (!fechaDesdeParam || !fechaHastaParam) {
-      return NextResponse.json({ error: 'fechaDesde y fechaHasta son requeridos' }, { status: 400 })
-    }
-
-    const fechaDesde = new Date(`${fechaDesdeParam}T00:00:00Z`)
-    const fechaHasta = new Date(`${fechaHastaParam}T23:59:59.999Z`)
-    if (Number.isNaN(fechaDesde.getTime()) || Number.isNaN(fechaHasta.getTime()) || fechaDesde > fechaHasta) {
+    // Las fechas son opcionales: sin ninguna es toda la historia, que es el
+    // atajo «Todo» de la lista. Lo que evita que eso crezca sin fin es el tope
+    // de 300 jornadas que la consulta ya tenía, no el rango.
+    const fechaDesde = fechaDesdeParam ? new Date(`${fechaDesdeParam}T00:00:00Z`) : null
+    const fechaHasta = fechaHastaParam ? new Date(`${fechaHastaParam}T23:59:59.999Z`) : null
+    const invalida = (d: Date | null) => d !== null && Number.isNaN(d.getTime())
+    if (invalida(fechaDesde) || invalida(fechaHasta) || (fechaDesde && fechaHasta && fechaDesde > fechaHasta)) {
       return NextResponse.json({ error: 'Rango de fechas inválido' }, { status: 400 })
     }
 
     const estadoFiltro = estadoParam ? estadoEvidenciaAvanceEnum.safeParse(estadoParam) : null
 
-    const where: Prisma.RegistroHorasCampoWhereInput = {
-      fechaTrabajo: { gte: fechaDesde, lte: fechaHasta },
+    const where: Prisma.RegistroHorasCampoWhereInput = {}
+    if (fechaDesde || fechaHasta) {
+      where.fechaTrabajo = {
+        ...(fechaDesde && { gte: fechaDesde }),
+        ...(fechaHasta && { lte: fechaHasta }),
+      }
     }
     if (proyectoId) where.proyectoId = proyectoId
 

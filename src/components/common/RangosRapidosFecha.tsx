@@ -10,6 +10,12 @@ interface Props {
   onChange: (desde: string, hasta: string) => void
   /** Agrega «Esta semana» y «Semana pasada». Para lo que se revisa semanalmente. */
   semanas?: boolean
+  /**
+   * Agrega «Todo», que deja las dos fechas vacías y quita el filtro: toda la
+   * historia del proyecto. Solo donde la consulta sepa qué hacer sin fechas —
+   * una pantalla que siempre las manda devolvería un rango inválido.
+   */
+  todo?: boolean
 }
 
 /**
@@ -17,7 +23,9 @@ interface Props {
  * nombre. El rango activo queda marcado, así que también sirve para leer de un
  * vistazo qué se está mirando sin descifrar las dos fechas.
  */
-export function RangosRapidosFecha({ desde, hasta, onChange, semanas = false }: Props) {
+export function RangosRapidosFecha({
+  desde, hasta, onChange, semanas = false, todo = false,
+}: Props) {
   // Se calculan una vez: si cambiaran a mitad de sesión, el botón marcado
   // saltaría solo al cruzar la medianoche.
   const rangos = useMemo(() => rangosRapidos(new Date(), { semanas }), [semanas])
@@ -39,6 +47,20 @@ export function RangosRapidosFecha({ desde, hasta, onChange, semanas = false }: 
           </Button>
         )
       })}
+      {todo && (
+        // Al final y no al principio: es la salida de emergencia cuando lo que
+        // se busca no cayó en ningún periodo, no el punto de partida.
+        <Button
+          type="button"
+          size="sm"
+          variant={!desde && !hasta ? 'default' : 'outline'}
+          className="h-7 text-xs"
+          onClick={() => onChange('', '')}
+          title="Sin filtro de fechas: toda la historia"
+        >
+          Todo
+        </Button>
+      )}
     </div>
   )
 }
