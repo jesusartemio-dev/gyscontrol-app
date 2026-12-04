@@ -15,9 +15,10 @@
  *     necesita ver el avance técnico para contrastarlo con sus evidencias SSOMA
  *     pero no captura evidencia de montaje/conexionado/pruebas.
  *   - ROLES_PERMITIDOS: pueden leer y capturar evidencia. Incluye a `proyectos` y
- *     `coordinador` (personal de campo), que NO bypassan los locks: solo pueden
- *     escribir si la jornada está activa Y la evidencia está abierta.
- *   - ROLES_BYPASS (admin/gerente/gestor): edición total, bypassan los locks.
+ *     `coordinador` (personal de campo), que NO bypassan el lock: solo pueden
+ *     escribir mientras la evidencia esté abierta. El estado de la jornada ya no
+ *     entra en la cuenta (ver obtenerOCrearEvidencia).
+ *   - ROLES_BYPASS (admin/gerente/gestor): edición total, bypassan el lock.
  *
  * Los handlers GET usan ROLES_LECTURA; los de escritura, ROLES_PERMITIDOS.
  */

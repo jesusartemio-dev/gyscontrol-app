@@ -121,11 +121,6 @@ export async function reabrirEvidencia(id: string) {
 }
 
 /**
- * Determina si un usuario puede agregar/editar registros dentro de una evidencia.
- * Modelo colaborativo: cualquier rol permitido con jornada activa y evidencia abierta.
- * ROLES_BYPASS (admin/gerente/gestor) bypassan los locks (jornada/evidencia cerrada).
- */
-/**
  * Quién puede escribir en una evidencia técnica.
  *
  * El único candado para el personal de campo es que la evidencia siga abierta.
