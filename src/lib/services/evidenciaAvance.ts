@@ -49,17 +49,15 @@ export type EvidenciaAvanceDetalle = Prisma.EvidenciaAvanceGetPayload<{
   include: typeof EVIDENCIA_AVANCE_INCLUDE
 }>
 
-const ESTADOS_JORNADA_ACTIVOS = ['iniciado', 'pendiente'] as const
-type EstadoJornadaPermitido = (typeof ESTADOS_JORNADA_ACTIVOS)[number]
-
-function esJornadaActiva(estado: string): estado is EstadoJornadaPermitido {
-  return (ESTADOS_JORNADA_ACTIVOS as readonly string[]).includes(estado)
-}
-
 /**
- * Find or create idempotente. Si la evidencia ya existe para la jornada, la retorna.
- * Si no, la crea con el usuario indicado como creadoPor.
- * Lanza error si la jornada no existe o no está en estado iniciado/pendiente.
+ * Find or create idempotente. Si la evidencia ya existe para la jornada, la
+ * retorna. Si no, la crea con el usuario indicado como creadoPor.
+ *
+ * No mira el estado de la jornada. Lo miraba —solo `iniciado` o `pendiente`—
+ * y eso ataba el cuaderno técnico al trámite de asistencia: aprobadas las
+ * horas del día, nadie de campo podía ya documentar lo que se hizo. En
+ * producción eso dejaba fuera 239 de 253 jornadas. El candado del cuaderno es
+ * «Cerrar evidencia», que existe para eso y lo decide quien la abrió.
  */
 export async function obtenerOCrearEvidencia(
   jornadaId: string,
@@ -74,12 +72,9 @@ export async function obtenerOCrearEvidencia(
 
   const jornada = await prisma.registroHorasCampo.findUnique({
     where: { id: jornadaId },
-    select: { id: true, estado: true },
+    select: { id: true },
   })
   if (!jornada) throw new Error('Jornada no encontrada')
-  if (!esJornadaActiva(jornada.estado)) {
-    throw new Error('Solo se puede abrir evidencias para jornadas iniciadas o pendientes')
-  }
 
   return prisma.evidenciaAvance.create({
     data: {
@@ -130,16 +125,21 @@ export async function reabrirEvidencia(id: string) {
  * Modelo colaborativo: cualquier rol permitido con jornada activa y evidencia abierta.
  * ROLES_BYPASS (admin/gerente/gestor) bypassan los locks (jornada/evidencia cerrada).
  */
+/**
+ * Quién puede escribir en una evidencia técnica.
+ *
+ * El único candado para el personal de campo es que la evidencia siga abierta.
+ * El estado de la jornada no entra: aprobar las horas es un trámite de
+ * asistencia y no tiene por qué cerrar el registro de lo que se hizo ese día.
+ */
 export function puedeEscribirEvidencia(
   roles: readonly string[] | undefined,
-  jornadaEstado: string,
   evidenciaEstado: string,
 ): boolean {
   if (!roles || roles.length === 0) return false
   if (!roles.some(r => (ROLES_PERMITIDOS as readonly string[]).includes(r))) return false
   if (roles.some(r => (ROLES_BYPASS as readonly string[]).includes(r))) return true
-  // resto: requiere ambos estados activos
-  return esJornadaActiva(jornadaEstado) && evidenciaEstado === 'abierta'
+  return evidenciaEstado === 'abierta'
 }
 
 export function puedeLeerEvidencia(roles: readonly string[] | undefined): boolean {

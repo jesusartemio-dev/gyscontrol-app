@@ -36,11 +36,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (!registro) return NextResponse.json({ error: 'No encontrado' }, { status: 404 })
 
     if (
-      !puedeEscribirEvidencia(
-        rolesDe(session),
-        registro.evidencia.jornada.estado,
-        registro.evidencia.estado,
-      )
+      !puedeEscribirEvidencia(rolesDe(session), registro.evidencia.estado)
     ) {
       return NextResponse.json(
         { error: 'No se puede reordenar: la evidencia o jornada está cerrada' },

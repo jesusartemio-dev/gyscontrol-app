@@ -108,24 +108,18 @@ export async function POST(req: NextRequest) {
       select: {
         id: true,
         estado: true,
-        jornada: { select: { id: true, estado: true } },
+        jornada: { select: { id: true } },
       },
     })
     if (!evidencia) {
       return NextResponse.json({ error: 'Evidencia no encontrada' }, { status: 404 })
     }
 
+    // El único candado es la propia evidencia: que la jornada ya tenga las
+    // horas aprobadas no cierra el cuaderno técnico de ese día.
     const isBypass = tieneRol(session, ROLES_BYPASS)
-    if (!isBypass) {
-      if (evidencia.estado !== 'abierta') {
-        return NextResponse.json({ error: 'La evidencia está cerrada' }, { status: 400 })
-      }
-      if (!['iniciado', 'pendiente'].includes(evidencia.jornada.estado)) {
-        return NextResponse.json(
-          { error: 'No se pueden registrar actividades en jornadas no activas' },
-          { status: 400 },
-        )
-      }
+    if (!isBypass && evidencia.estado !== 'abierta') {
+      return NextResponse.json({ error: 'La evidencia está cerrada' }, { status: 400 })
     }
 
     // Si se provee registroHorasCampoTareaId pero no proyectoTareaId, derivar del servidor

@@ -37,14 +37,10 @@ export async function DELETE(
       return NextResponse.json({ error: 'Foto no encontrada' }, { status: 404 })
     }
     if (
-      !puedeEscribirEvidencia(
-        rolesDe(session),
-        foto.registro.evidencia.jornada.estado,
-        foto.registro.evidencia.estado,
-      )
+      !puedeEscribirEvidencia(rolesDe(session), foto.registro.evidencia.estado)
     ) {
       return NextResponse.json(
-        { error: 'No se puede eliminar: la evidencia o jornada está cerrada' },
+        { error: 'No se puede eliminar: la evidencia está cerrada' },
         { status: 403 },
       )
     }

@@ -56,14 +56,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       return NextResponse.json({ error: 'Registro no encontrado' }, { status: 404 })
     }
     if (
-      !puedeEscribirEvidencia(
-        rolesDe(session),
-        existente.evidencia.jornada.estado,
-        existente.evidencia.estado,
-      )
+      !puedeEscribirEvidencia(rolesDe(session), existente.evidencia.estado)
     ) {
       return NextResponse.json(
-        { error: 'No se puede editar: la evidencia o jornada está cerrada' },
+        { error: 'No se puede editar: la evidencia está cerrada' },
         { status: 403 },
       )
     }
@@ -131,14 +127,10 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ error: 'Registro no encontrado' }, { status: 404 })
     }
     if (
-      !puedeEscribirEvidencia(
-        rolesDe(session),
-        existente.evidencia.jornada.estado,
-        existente.evidencia.estado,
-      )
+      !puedeEscribirEvidencia(rolesDe(session), existente.evidencia.estado)
     ) {
       return NextResponse.json(
-        { error: 'No se puede eliminar: la evidencia o jornada está cerrada' },
+        { error: 'No se puede eliminar: la evidencia está cerrada' },
         { status: 403 },
       )
     }

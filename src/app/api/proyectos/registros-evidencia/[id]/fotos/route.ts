@@ -76,14 +76,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       return NextResponse.json({ error: 'Registro no encontrado' }, { status: 404 })
     }
     if (
-      !puedeEscribirEvidencia(
-        rolesDe(session),
-        registro.evidencia.jornada.estado,
-        registro.evidencia.estado,
-      )
+      !puedeEscribirEvidencia(rolesDe(session), registro.evidencia.estado)
     ) {
       return NextResponse.json(
-        { error: 'No se pueden subir fotos: la evidencia o jornada está cerrada' },
+        { error: 'No se pueden subir fotos: la evidencia está cerrada' },
         { status: 403 },
       )
     }

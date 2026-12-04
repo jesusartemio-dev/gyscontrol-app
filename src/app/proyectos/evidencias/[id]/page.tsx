@@ -478,12 +478,13 @@ export default function EvidenciaAvancePage({
   const ev = query.data
   const role = session?.user?.role
   const isBypass = tieneRol(session, ['admin', 'gerente', 'gestor'])
-  const jornadaActiva = ['iniciado', 'pendiente'].includes(ev.jornada.estado)
   const evidenciaAbierta = ev.estado === 'abierta'
   // `seguridad` consulta pero no captura evidencia técnica: sin este filtro la
   // UI le ofrecería Agregar/Editar y la API respondería 403.
   const puedeCapturar = tieneRol(session, ROLES_PERMITIDOS)
-  const puedeEscribir = puedeCapturar && (isBypass || (jornadaActiva && evidenciaAbierta))
+  // El estado de la jornada no entra: aprobar las horas del día no cierra el
+  // cuaderno técnico. Para eso está «Cerrar evidencia».
+  const puedeEscribir = puedeCapturar && (isBypass || evidenciaAbierta)
   const puedeCerrar = evidenciaAbierta && (isBypass || ev.creadoPor.id === session?.user?.id)
   const totalTrabajadores = new Set(
     ev.jornada.tareas.flatMap((t) => t.miembros.map((m) => m.usuarioId)),
@@ -594,9 +595,8 @@ export default function EvidenciaAvancePage({
                   : <Lock className="h-3 w-3 mr-1" />}
                 Evidencia {ev.estado}
               </Badge>
-              <Badge className={cn('text-xs border capitalize', jornadaActiva
-                ? 'bg-blue-100 text-blue-700 border-blue-200'
-                : 'bg-gray-100 text-gray-600 border-gray-200')}>
+              {/* Informativo: ya no decide si se puede escribir. */}
+              <Badge className="text-xs border capitalize bg-gray-100 text-gray-600 border-gray-200">
                 Jornada {ev.jornada.estado}
               </Badge>
             </div>
