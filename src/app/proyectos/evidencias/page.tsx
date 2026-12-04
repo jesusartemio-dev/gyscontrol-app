@@ -62,6 +62,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { RangosRapidosFecha } from '@/components/common/RangosRapidosFecha'
 import { SelectorJornada, type JornadaActiva } from '@/components/proyectos/evidencias/SelectorJornada'
 import { TIPO_REGISTRO_AVANCE_LABELS, type TipoRegistroAvance } from '@/lib/validators/registroAvance'
 import { ROLES_PERMITIDOS } from '@/lib/auth/rolesEvidenciaProyecto'
@@ -258,6 +259,13 @@ function EvidenciasAvanceListaContenido() {
   const [filtroProyecto, setFiltroProyecto] = useState(proyectoIdParam)
   const [filtroFechaDesde, setFiltroFechaDesde] = useState(fechaDesdeParam || hace1MesISO())
   const [filtroFechaHasta, setFiltroFechaHasta] = useState(fechaHastaParam || hoyISO())
+
+  // Las dos fechas juntas: React las agrupa en un solo render, así el atajo no
+  // deja la URL ni la consulta con el rango a medio cambiar.
+  const fijarRango = (d: string, h: string) => {
+    setFiltroFechaDesde(d)
+    setFiltroFechaHasta(h)
+  }
   const [filtroEstado, setFiltroEstado] = useState<'todos' | 'abierta' | 'cerrada'>(
     estadoParam === 'abierta' || estadoParam === 'cerrada' ? estadoParam : 'todos',
   )
@@ -411,7 +419,16 @@ function EvidenciasAvanceListaContenido() {
 
       {/* ── Filtros ──────────────────────────────────────── */}
       <Card>
-        <CardContent className="p-3 sm:p-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <CardContent className="p-3 sm:p-4 space-y-3">
+          {/* Atajos arriba: las evidencias se revisan por semana y se cierran
+              por mes, y tipear las dos fechas para eso era el trabajo. */}
+          <RangosRapidosFecha
+            desde={filtroFechaDesde}
+            hasta={filtroFechaHasta}
+            onChange={fijarRango}
+            semanas
+          />
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="space-y-1">
             <Label htmlFor="f-proyecto" className="text-xs">Proyecto</Label>
             <Select
@@ -468,6 +485,7 @@ function EvidenciasAvanceListaContenido() {
                 <SelectItem value="cerrada">Cerradas</SelectItem>
               </SelectContent>
             </Select>
+          </div>
           </div>
         </CardContent>
       </Card>

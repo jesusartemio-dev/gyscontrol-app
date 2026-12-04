@@ -23,8 +23,8 @@ import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { Combobox } from '@/components/ui/combobox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { RangosRapidosFecha } from '@/components/seguridad/RangosRapidosFecha'
-import { diaIso } from '@/lib/epp/rangosFecha'
+import { RangosRapidosFecha } from '@/components/common/RangosRapidosFecha'
+import { diaIso } from '@/lib/utils/rangosFecha'
 import {
   AlertTriangle, ArrowLeft, FileSpreadsheet, Loader2, Package, Plus, Save, Trash2, Users,
 } from 'lucide-react'
