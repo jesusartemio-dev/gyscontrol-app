@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+import { CONTENEDOR_TABLA_SCROLL } from '@/hooks/useVistaCompacta'
 
 // Componente de matriz persona × día compacta, con franja vertical de
 // departamento y filas coloreadas por área. Unifica el lenguaje visual de
@@ -96,50 +97,62 @@ export function MatrizDiaCompacta<P>({
   const minWidth = 12 + nameColWidthPx + dias.length * colWidthPx + (conTotal ? 64 : 0)
 
   return (
-    <div className="overflow-x-auto">
+    // Scroll propio, vertical y horizontal, en vez de solo overflow-x. Un
+    // contenedor con overflow en cualquier eje ya es contenedor de scroll, así
+    // que la cabecera solo puede pegarse a ESTE scroll: sin una altura máxima
+    // nunca se despega y el sticky no hace nada. Misma solución que las tablas
+    // anchas del resto de la app (CONTENEDOR_TABLA_SCROLL en useVistaCompacta).
+    // Sin overscroll-contain a propósito: al llegar al final de la matriz la
+    // página sigue bajando.
+    <div className={CONTENEDOR_TABLA_SCROLL}>
       <div style={{ minWidth: `${minWidth}px` }}>
-        {/* Sub-cabecera de semanas (solo multi-semana alineado a lunes) */}
-        {weekSubHeader && weekSubHeader.numSemanas > 1 && (
-          <div style={{ display: 'grid', gridTemplateColumns: gridCols }} className="text-[10px] font-semibold text-muted-foreground border-b bg-muted/20">
+        {/* Las dos cabeceras van juntas en un solo sticky: así la de semanas y
+            la de días se pegan como un bloque, sin calcular desplazamientos.
+            Fondo opaco, que si no las filas se ven pasar por debajo. */}
+        <div className="sticky top-0 z-20 bg-white dark:bg-gray-950">
+          {/* Sub-cabecera de semanas (solo multi-semana alineado a lunes) */}
+          {weekSubHeader && weekSubHeader.numSemanas > 1 && (
+            <div style={{ display: 'grid', gridTemplateColumns: gridCols }} className="text-[10px] font-semibold text-muted-foreground border-b bg-muted/20">
+              <div />
+              <div />
+              {Array.from({ length: weekSubHeader.numSemanas }, (_, wi) => {
+                const monday = new Date(weekSubHeader.semanaInicio + 'T00:00:00.000Z')
+                monday.setUTCDate(monday.getUTCDate() + wi * 7)
+                const sunday = new Date(monday.getTime() + 6 * 86400000)
+                const label = `${monday.getUTCDate()} – ${sunday.getUTCDate()} ${sunday.toLocaleDateString('es', { month: 'short', timeZone: 'UTC' })}`
+                return (
+                  <div key={wi} className="col-span-7 text-center py-0.5 border-r last:border-r-0 leading-tight">
+                    {label}
+                  </div>
+                )
+              })}
+              {conTotal && <div />}
+            </div>
+          )}
+
+          {/* Cabecera de días */}
+          <div style={{ display: 'grid', gridTemplateColumns: gridCols }} className="text-xs font-medium text-muted-foreground border-b mb-0.5 pb-1">
             <div />
-            <div />
-            {Array.from({ length: weekSubHeader.numSemanas }, (_, wi) => {
-              const monday = new Date(weekSubHeader.semanaInicio + 'T00:00:00.000Z')
-              monday.setUTCDate(monday.getUTCDate() + wi * 7)
-              const sunday = new Date(monday.getTime() + 6 * 86400000)
-              const label = `${monday.getUTCDate()} – ${sunday.getUTCDate()} ${sunday.toLocaleDateString('es', { month: 'short', timeZone: 'UTC' })}`
+            <div className="px-3">Persona</div>
+            {dias.map((dStr) => {
+              const di = diaInfo(dStr, hk)
               return (
-                <div key={wi} className="col-span-7 text-center py-0.5 border-r last:border-r-0 leading-tight">
-                  {label}
+                <div
+                  key={dStr}
+                  className={cn(
+                    'text-center px-0.5 rounded truncate font-semibold leading-tight',
+                    di.isSaturday && 'text-orange-500 bg-orange-50/60',
+                    di.isSunday && 'text-red-500 bg-red-50/60',
+                    di.isHoy && 'bg-blue-50 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 border-l-2 border-blue-500',
+                  )}
+                >
+                  <div>{di.label1}</div>
+                  <div className="font-mono">{di.label2}</div>
                 </div>
               )
             })}
-            {conTotal && <div />}
+            {conTotal && <div className="text-center">{totalHeader}</div>}
           </div>
-        )}
-
-        {/* Cabecera de días */}
-        <div style={{ display: 'grid', gridTemplateColumns: gridCols }} className="text-xs font-medium text-muted-foreground border-b mb-0.5 pb-1">
-          <div />
-          <div className="px-3">Persona</div>
-          {dias.map((dStr) => {
-            const di = diaInfo(dStr, hk)
-            return (
-              <div
-                key={dStr}
-                className={cn(
-                  'text-center px-0.5 rounded truncate font-semibold leading-tight',
-                  di.isSaturday && 'text-orange-500 bg-orange-50/60',
-                  di.isSunday && 'text-red-500 bg-red-50/60',
-                  di.isHoy && 'bg-blue-50 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 border-l-2 border-blue-500',
-                )}
-              >
-                <div>{di.label1}</div>
-                <div className="font-mono">{di.label2}</div>
-              </div>
-            )
-          })}
-          {conTotal && <div className="text-center">{totalHeader}</div>}
         </div>
 
         {/* Grupos por departamento */}
