@@ -31,9 +31,11 @@ import {
   AlertCircle,
   UserCircle,
   Building2,
+  AlertTriangle,
 } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
 import { useSession } from 'next-auth/react'
+import { tieneRol } from '@/lib/auth/roles'
 import { Badge } from '@/components/ui/badge'
 import { ListaJornadas } from '@/components/horas-hombre/jornada'
 
@@ -142,9 +144,14 @@ export default function JornadaCampoSupervisionPage() {
   const puedeReasignar = ['admin', 'gestor', 'coordinador'].includes(
     (session?.user as { role?: string } | undefined)?.role || '',
   )
+  // Cerrar sin informe es mas fuerte que reasignar: saca la jornada de 'iniciado'
+  // sin que nadie reporte el dia. Solo admin y gerente, igual que la API.
+  const puedeCerrarSinInforme = tieneRol(session, ['admin', 'gerente'])
   const [usuariosAsignables, setUsuariosAsignables] = useState<Usuario[]>([])
   const [reasignarSel, setReasignarSel] = useState('')
   const [reasignando, setReasignando] = useState(false)
+  const [motivoCierreAdmin, setMotivoCierreAdmin] = useState('')
+  const [cerrandoAdmin, setCerrandoAdmin] = useState(false)
 
   const clientesUnicos = useMemo(() =>
     Array.from(
@@ -260,6 +267,34 @@ export default function JornadaCampoSupervisionPage() {
       toast({ variant: 'destructive', title: 'Error', description: 'No se pudo reasignar la jornada' })
     } finally {
       setReasignando(false)
+    }
+  }
+
+  const cerrarSinInforme = async () => {
+    if (!jornadaDetalle || motivoCierreAdmin.trim().length < 10) return
+    setCerrandoAdmin(true)
+    try {
+      const res = await fetch(`/api/horas-hombre/jornada/${jornadaDetalle.id}/cerrar-admin`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ motivo: motivoCierreAdmin.trim() }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        toast({ variant: 'destructive', title: 'Error', description: data.error ?? 'No se pudo cerrar' })
+        return
+      }
+      toast({
+        title: 'Jornada cerrada',
+        description: 'Queda pendiente de aprobacion, como cualquier jornada cerrada.',
+      })
+      setDetalleModalOpen(false)
+      setMotivoCierreAdmin('')
+      cargarJornadas(true)
+    } catch {
+      toast({ variant: 'destructive', title: 'Error', description: 'No se pudo cerrar la jornada' })
+    } finally {
+      setCerrandoAdmin(false)
     }
   }
 
@@ -556,6 +591,45 @@ export default function JornadaCampoSupervisionPage() {
                     </Select>
                     <Button size="sm" onClick={reasignarJornada} disabled={!reasignarSel || reasignando}>
                       {reasignando ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Reasignar'}
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {/* Cierre administrativo: para la jornada que el responsable nunca
+                  cerro, o la que nadie puede cerrar porque solo tiene la tarea
+                  automatica del QR y el cierre normal exige una tarea real. */}
+              {puedeCerrarSinInforme && jornadaDetalle.estado === 'iniciado' && (
+                <div className="rounded-lg border border-dashed border-amber-300 bg-amber-50/60 px-3 py-2.5 space-y-2">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-amber-900 sm:text-sm">
+                    <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" />
+                    Cerrar sin informe
+                  </div>
+                  <p className="text-[11px] leading-snug text-amber-800">
+                    Para jornadas abandonadas. No registra horas ni avance de tareas: queda
+                    la jornada cerrada con tu nombre y el motivo, pendiente de aprobacion.
+                    Si el responsable aun puede reportar el dia, mejor reasignasela.
+                  </p>
+                  <Textarea
+                    value={motivoCierreAdmin}
+                    onChange={(e) => setMotivoCierreAdmin(e.target.value)}
+                    placeholder="Por que se cierra sin informe..."
+                    className="min-h-[56px] text-xs"
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] text-amber-700">
+                      {motivoCierreAdmin.trim().length < 10
+                        ? `Faltan ${10 - motivoCierreAdmin.trim().length} caracteres`
+                        : 'Listo'}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 border-amber-400 text-xs text-amber-900 hover:bg-amber-100"
+                      disabled={cerrandoAdmin || motivoCierreAdmin.trim().length < 10}
+                      onClick={cerrarSinInforme}
+                    >
+                      {cerrandoAdmin ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : 'Cerrar jornada'}
                     </Button>
                   </div>
                 </div>
