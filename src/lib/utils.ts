@@ -35,6 +35,47 @@ export function coincideBusqueda(texto: string, termino: string): boolean {
   return aplanarBusqueda(texto).includes(aplanarBusqueda(t))
 }
 
+/** ¿`q` es el principio de lo que dicen los tokens a partir de `i`, pegados? */
+function empiezaEnPalabra(tokens: string[], i: number, q: string): boolean {
+  let p = 0
+  for (let t = i; t < tokens.length && p < q.length; t++) {
+    const tok = tokens[t]
+    // Si lo que falta de `q` cabe dentro de este token, basta con que sea su
+    // principio: así "clip" encuentra "CLIPFIX".
+    if (q.length - p < tok.length) return tok.startsWith(q.slice(p))
+    if (!q.startsWith(tok, p)) return false
+    p += tok.length
+  }
+  return p === q.length
+}
+
+/**
+ * Qué tan bien responde un ítem a lo que se buscó, para ordenar los
+ * resultados. 0 = no coincide; cuanto más alto, más arriba va.
+ *
+ * Hace falta porque la coincidencia es por subcadena y eso mete ruido a
+ * mitad de palabra: buscando "UT 4", una "ABRAZADERA ST*RUT 4*"" coincide y
+ * empujaba al borne UT 4 hasta el octavo puesto. Acá sigue apareciendo, pero
+ * al final.
+ */
+export function relevanciaBusqueda(codigo: string, texto: string, termino: string): number {
+  const q = aplanarBusqueda(termino)
+  if (!q) return 1
+  const cod = aplanarBusqueda(codigo)
+  if (cod === q) return 100
+  if (cod.startsWith(q)) return 90
+  // La designación de tipo es exactamente lo buscado: "UT 4" tiene que ganarle
+  // a "UT 4-PE" y a "UT 4-HESI (5X20)", que también empiezan igual.
+  if (aplanarBusqueda(texto.split(' — ')[0]) === q) return 85
+  const tokens = normalizeStr(texto).split(/[^a-z0-9]+/).filter(Boolean)
+  // La descripción arranca con la designación de tipo: "UT 4 — Borne de paso…"
+  if (empiezaEnPalabra(tokens, 0, q)) return 80
+  for (let i = 1; i < tokens.length; i++) {
+    if (empiezaEnPalabra(tokens, i, q)) return 60
+  }
+  return aplanarBusqueda(`${codigo} ${texto}`).includes(q) ? 20 : 0
+}
+
 // 📅 Date formatting utilities
 export const formatDate = (date: Date | string): string => {
   const dateObj = typeof date === 'string' ? new Date(date) : date

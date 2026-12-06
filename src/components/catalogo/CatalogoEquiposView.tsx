@@ -1,6 +1,6 @@
 'use client'
 
-import { normalizeStr, coincideBusqueda } from '@/lib/utils'
+import { normalizeStr, coincideBusqueda, relevanciaBusqueda } from '@/lib/utils'
 
 import { useEffect, useState, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -217,7 +217,7 @@ export default function CatalogoEquiposView({ vista }: CatalogoEquiposViewProps)
   }, [equipos, categoriaFiltro, estadoFiltro, usoFiltro, searchTerm])
 
   const equiposFiltrados = useMemo(() => {
-    return equipos.filter(eq => {
+    const base = equipos.filter(eq => {
       const tieneUso = ((eq as any)._count?.cotizacionEquipoItem || 0) + ((eq as any)._count?.proyectoEquipoCotizadoItem || 0) + ((eq as any)._count?.listaEquipoItem || 0) > 0
       return (
         (categoriaFiltro === '__ALL__' || eq.categoriaEquipo?.nombre === categoriaFiltro) &&
@@ -227,6 +227,17 @@ export default function CatalogoEquiposView({ vista }: CatalogoEquiposViewProps)
         coincideBusqueda(`${eq.codigo || ''} ${eq.descripcion || ''} ${eq.marca || ''}`, searchTerm)
       )
     })
+    if (!searchTerm.trim()) return base
+    // Lo que coincide con el código, o arranca con lo buscado, va primero. Si
+    // no, el ítem exacto se pierde entre coincidencias a mitad de palabra.
+    return base
+      .map((eq, orden) => ({
+        eq,
+        orden,
+        rel: relevanciaBusqueda(eq.codigo || '', `${eq.descripcion || ''} ${eq.marca || ''}`, searchTerm),
+      }))
+      .sort((a, b) => b.rel - a.rel || a.orden - b.orden)
+      .map(x => x.eq)
   }, [equipos, categoriaFiltro, estadoFiltro, usoFiltro, marcaFiltro, searchTerm])
 
   // --- Pagination ---
