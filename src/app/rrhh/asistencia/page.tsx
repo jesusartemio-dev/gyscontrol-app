@@ -1,6 +1,7 @@
 'use client'
 
 import { tieneRol } from '@/lib/auth/roles'
+import { diaIso } from '@/lib/utils/rangosFecha'
 import { useEffect, useMemo, useState } from 'react'
 import { useSession } from 'next-auth/react'
 import { Card, CardContent } from '@/components/ui/card'
@@ -46,62 +47,57 @@ interface Fila {
 type SortKey = 'fechaHora' | 'trabajador' | 'minutosTarde' | 'distancia'
 type SortDir = 'asc' | 'desc'
 
-function fmtFecha(d: Date) {
-  return d.toISOString().slice(0, 10)
+/**
+ * Los atajos de fecha se arman con los getters locales (vía `diaIso`) y nunca
+ * con `toISOString()`. En Lima, que va cinco horas detrás de Greenwich, el
+ * texto UTC de cualquier hora local desde las 19:00 cae ya en el día
+ * siguiente: «Esta semana» abierto a las 7 de la noche arrancaba un martes.
+ */
+function soloDia(d: Date) {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate())
 }
-function hoy() { return fmtFecha(new Date()) }
+function sumarDias(d: Date, n: number) {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)
+}
+function hoy() { return diaIso(new Date()) }
 function haceDias(n: number) {
-  const d = new Date()
-  d.setDate(d.getDate() - n)
-  return fmtFecha(d)
+  return diaIso(sumarDias(new Date(), -n))
 }
-function inicioSemana(ref: Date = new Date()) {
-  const d = new Date(ref)
-  const diff = (d.getDay() + 6) % 7 // lunes = 0
-  d.setDate(d.getDate() - diff)
-  return fmtFecha(d)
+/** El lunes de la semana de `ref`. Acá la semana laboral va de lunes a domingo. */
+function lunesDe(ref: Date = new Date()) {
+  return sumarDias(soloDia(ref), -((ref.getDay() + 6) % 7))
 }
 function inicioMes(ref: Date = new Date()) {
-  const d = new Date(ref.getFullYear(), ref.getMonth(), 1)
-  return fmtFecha(d)
+  return diaIso(new Date(ref.getFullYear(), ref.getMonth(), 1))
 }
 function finMes(ref: Date = new Date()) {
-  const d = new Date(ref.getFullYear(), ref.getMonth() + 1, 0)
-  return fmtFecha(d)
+  return diaIso(new Date(ref.getFullYear(), ref.getMonth() + 1, 0))
+}
+function mesPasado() {
+  const h = new Date()
+  return new Date(h.getFullYear(), h.getMonth() - 1, 1)
 }
 
 const PRESETS: Array<{ label: string; desde: () => string; hasta: () => string }> = [
   { label: 'Hoy', desde: () => hoy(), hasta: () => hoy() },
   { label: 'Ayer', desde: () => haceDias(1), hasta: () => haceDias(1) },
-  { label: 'Esta semana', desde: () => inicioSemana(), hasta: () => hoy() },
+  {
+    label: 'Esta semana',
+    desde: () => diaIso(lunesDe()),
+    hasta: () => diaIso(sumarDias(lunesDe(), 6)),
+  },
   {
     label: 'Semana pasada',
-    desde: () => {
-      const d = new Date()
-      d.setDate(d.getDate() - 7)
-      return inicioSemana(d)
-    },
-    hasta: () => {
-      const d = new Date()
-      d.setDate(d.getDate() - 7)
-      const inicio = new Date(inicioSemana(d))
-      inicio.setDate(inicio.getDate() + 6)
-      return fmtFecha(inicio)
-    },
+    desde: () => diaIso(sumarDias(lunesDe(), -7)),
+    hasta: () => diaIso(sumarDias(lunesDe(), -1)),
   },
   { label: 'Este mes', desde: () => inicioMes(), hasta: () => hoy() },
   {
+    // El día 1 y no `setMonth(-1)`: un 31 de diciembre, "noviembre 31" se
+    // desborda a diciembre y el atajo mostraba el mes en curso.
     label: 'Mes pasado',
-    desde: () => {
-      const d = new Date()
-      d.setMonth(d.getMonth() - 1)
-      return inicioMes(d)
-    },
-    hasta: () => {
-      const d = new Date()
-      d.setMonth(d.getMonth() - 1)
-      return finMes(d)
-    },
+    desde: () => inicioMes(mesPasado()),
+    hasta: () => finMes(mesPasado()),
   },
   { label: 'Últimos 7 días', desde: () => haceDias(6), hasta: () => hoy() },
   { label: 'Últimos 30 días', desde: () => haceDias(29), hasta: () => hoy() },
