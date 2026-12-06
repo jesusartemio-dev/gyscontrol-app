@@ -77,6 +77,12 @@ const ASISTENCIA_INFO: Record<EstadoAsistenciaDia, { label: string; className: s
   sin_sesion: { label: 'sin sesión de asistencia', className: 'text-slate-600 border-slate-300 bg-slate-50', icon: ShieldAlert },
 }
 
+// Los montos se escriben, no se suben de a un centavo: las flechitas del input
+// numérico solo estorban al corregir una cifra. Se van, pero el campo sigue
+// siendo `number` (teclado numérico en el celular, y el punto decimal entra).
+const SIN_FLECHAS =
+  '[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none'
+
 function formatFechaCorta(fecha: string) {
   const [y, m, d] = fecha.split('-').map(Number)
   return new Date(y, m - 1, d).toLocaleDateString('es-PE', { weekday: 'short', day: '2-digit', month: 'short' })
@@ -108,7 +114,7 @@ function rangoMesActual() {
 }
 
 export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercerosModalProps) {
-  const [paso, setPaso] = useState<'periodo' | 'resumen' | 'listo'>('periodo')
+  const [paso, setPaso] = useState<'periodo' | 'resumen' | 'confirmar' | 'listo'>('periodo')
   const [{ desde, hasta }, setRango] = useState(rangoMesActual())
   const [loadingPreview, setLoadingPreview] = useState(false)
   const [lineas, setLineas] = useState<LineaEditable[]>([])
@@ -273,16 +279,31 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
     setDescripcionesTocadas((prev) => (prev.has(grupoKey) ? prev : new Set(prev).add(grupoKey)))
   }
 
+  /** Lo que impide seguir, igual antes de revisar que antes de crear. */
+  const motivoParaNoSeguir = () => {
+    if (lineas.filter((l) => l.incluido).length === 0 && manuales.length === 0) {
+      return 'Selecciona al menos un día'
+    }
+    if (formManual) return 'Termina de agregar el día manual (o cancélalo) antes de seguir'
+    return null
+  }
+
+  const irAConfirmar = () => {
+    const problema = motivoParaNoSeguir()
+    if (problema) {
+      toast.error(problema)
+      return
+    }
+    setPaso('confirmar')
+  }
+
   const submit = async () => {
+    const problema = motivoParaNoSeguir()
+    if (problema) {
+      toast.error(problema)
+      return
+    }
     const seleccionadas = lineas.filter((l) => l.incluido)
-    if (seleccionadas.length === 0 && manuales.length === 0) {
-      toast.error('Selecciona al menos un día')
-      return
-    }
-    if (formManual) {
-      toast.error('Termina de agregar el día manual (o cancélalo) antes de enviar')
-      return
-    }
     try {
       setCreando(true)
       const resultado = await crearPagoTerceros({
@@ -351,6 +372,33 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
     }
     for (const m of manuales) map.set(m.usuarioId, (map.get(m.usuarioId) ?? 0) + m.monto)
     return map
+  }, [lineas, manuales])
+
+  // Una tarjeta por persona con lo que se va a crear: la misma foto que queda al
+  // final, pero ANTES de crear nada. Hasta ahora esa foto recién se veía con las
+  // hojas ya emitidas, y para corregir un monto o sumar un día de capacitación
+  // había que anularlas.
+  const porPersona = useMemo(() => {
+    const m = new Map<string, { usuarioId: string; nombre: string; dias: number; destinos: Set<string>; total: number }>()
+    const entrada = (usuarioId: string, nombre: string) => {
+      let e = m.get(usuarioId)
+      if (!e) { e = { usuarioId, nombre, dias: 0, destinos: new Set(), total: 0 }; m.set(usuarioId, e) }
+      return e
+    }
+    for (const l of lineas) {
+      if (!l.incluido) continue
+      const e = entrada(l.usuarioId, l.nombre)
+      e.dias++
+      e.destinos.add(l.proyectoCodigo)
+      e.total += Number(l.monto) || 0
+    }
+    for (const d of manuales) {
+      const e = entrada(d.usuarioId, d.nombre)
+      e.dias++
+      if (d.destino) e.destinos.add(d.destino)
+      e.total += d.monto
+    }
+    return [...m.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
   }, [lineas, manuales])
 
   // Personas que solo tienen días manuales (no salen en las jornadas del periodo).
@@ -445,7 +493,7 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
               </div>
               <div className="space-y-1">
                 <Label className="text-xs">Monto (S/)</Label>
-                <Input type="number" min={0} step="0.01" value={form.monto} onChange={(e) => setFormManual({ ...form, monto: e.target.value })} />
+                <Input type="number" min={0} step="0.01" className={SIN_FLECHAS} value={form.monto} onChange={(e) => setFormManual({ ...form, monto: e.target.value })} />
               </div>
             </div>
             <div className="space-y-1">
@@ -524,6 +572,8 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
               'Elige el periodo a liquidar. Se junta un día por línea, con las horas de tarea y el marcaje de asistencia de esa jornada.'}
             {paso === 'resumen' &&
               'El dinero va directo a la cuenta de cada persona: se crea una liquidación independiente por persona (una línea por cada proyecto en el que trabajó). Revisa el marcaje, desmarca lo que no corresponda, y ajusta monto o descripción antes de enviar.'}
+            {paso === 'confirmar' &&
+              'Esto es lo que se va a crear: una liquidación por persona. Si falta un día o un monto no cuadra, vuelve atrás y corrígelo — una vez creadas, hay que anularlas.'}
             {paso === 'listo' && 'Listo. Cada liquidación sigue su propio flujo de aprobación y depósito a partir de aquí.'}
           </DialogDescription>
         </DialogHeader>
@@ -704,7 +754,7 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
                         value={l.monto}
                         onChange={(e) => actualizarMonto(key, Number(e.target.value))}
                         disabled={creando || !l.incluido}
-                        className="w-28 shrink-0"
+                        className={`w-28 shrink-0 ${SIN_FLECHAS}`}
                       />
                     </div>
                     {esUltimoDeUsuario && pieUsuario(l.usuarioId, l.nombre)}
@@ -745,6 +795,39 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
           </div>
         )}
 
+        {paso === 'confirmar' && (
+          <div className="space-y-2 overflow-y-auto pr-1 py-1">
+            {provisionalesIncluidos.length > 0 && (
+              <div className="flex items-start gap-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                <span>
+                  {provisionalesIncluidos.length} día{provisionalesIncluidos.length !== 1 && 's'} se pagan de forma
+                  provisional: la jornada de campo todavía no está aprobada.
+                </span>
+              </div>
+            )}
+            {porPersona.map((p) => (
+              <div key={p.usuarioId} className="flex items-center justify-between gap-3 border rounded-md p-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-medium truncate">{p.nombre}</div>
+                  <div className="text-xs text-muted-foreground truncate">
+                    {p.dias} día{p.dias !== 1 && 's'}
+                    {p.destinos.size > 0 && ` · ${[...p.destinos].join(', ')}`}
+                  </div>
+                </div>
+                <span className="text-sm font-semibold shrink-0">S/ {p.total.toFixed(2)}</span>
+              </div>
+            ))}
+            <div className="flex items-center justify-between border-t pt-2 text-sm font-medium">
+              <span className="flex items-center gap-1.5 text-muted-foreground font-normal">
+                <Users className="h-3.5 w-3.5" />
+                {porPersona.length} liquidación{porPersona.length !== 1 && 'es'}
+              </span>
+              <span>Total S/ {totalGeneral.toFixed(2)}</span>
+            </div>
+          </div>
+        )}
+
         {paso === 'listo' && (
           <div className="space-y-2 py-2">
             {hojasCreadas.map((h) => (
@@ -771,8 +854,12 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
         )}
 
         <DialogFooter className="shrink-0 pt-2">
-          {paso === 'resumen' && (
-            <Button variant="outline" onClick={() => setPaso('periodo')} disabled={creando}>
+          {(paso === 'resumen' || paso === 'confirmar') && (
+            <Button
+              variant="outline"
+              onClick={() => setPaso(paso === 'confirmar' ? 'resumen' : 'periodo')}
+              disabled={creando}
+            >
               Atrás
             </Button>
           )}
@@ -788,6 +875,11 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
             </Button>
           )}
           {paso === 'resumen' && (
+            <Button onClick={irAConfirmar} className="bg-teal-600 hover:bg-teal-700">
+              Revisar
+            </Button>
+          )}
+          {paso === 'confirmar' && (
             <Button onClick={submit} disabled={creando} className="bg-teal-600 hover:bg-teal-700">
               {creando && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}
               Crear y enviar
