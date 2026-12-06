@@ -1,6 +1,6 @@
 'use client'
 
-import { normalizeStr } from '@/lib/utils'
+import { coincideBusqueda } from '@/lib/utils'
 
 import { useEffect, useState, useMemo } from 'react'
 import { useSession } from 'next-auth/react'
@@ -176,9 +176,7 @@ export default function ModalAgregarItemDesdeCatalogo({
   const equiposFiltrados = useMemo(() => {
     let filtered = equipos.filter((e) => {
       const matchCategoria = categoriaFiltro === 'todas' || e.categoriaId === categoriaFiltro
-      const matchSearch = !search ||
-        normalizeStr(e.codigo).includes(normalizeStr(search)) ||
-        normalizeStr(e.descripcion).includes(normalizeStr(search))
+      const matchSearch = coincideBusqueda(`${e.codigo} ${e.descripcion}`, search)
       return matchCategoria && matchSearch
     })
 

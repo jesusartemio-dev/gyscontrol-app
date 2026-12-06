@@ -1,6 +1,6 @@
 'use client'
 
-import { normalizeStr } from '@/lib/utils'
+import { normalizeStr, coincideBusqueda } from '@/lib/utils'
 
 import { useEffect, useState, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -210,7 +210,7 @@ export default function CatalogoEquiposView({ vista }: CatalogoEquiposViewProps)
         (categoriaFiltro === '__ALL__' || eq.categoriaEquipo?.nombre === categoriaFiltro) &&
         (estadoFiltro === '__ALL__' || eq.estado === estadoFiltro) &&
         (usoFiltro === '__ALL__' || (usoFiltro === 'con_uso' ? tieneUso : !tieneUso)) &&
-        (searchTerm === '' || normalizeStr(`${eq.codigo || ''} ${eq.descripcion || ''} ${eq.marca || ''}`).includes(searchTerm.toLowerCase()))
+        coincideBusqueda(`${eq.codigo || ''} ${eq.descripcion || ''} ${eq.marca || ''}`, searchTerm)
       )
     })
     return [...new Set(base.map(eq => eq.marca).filter(Boolean))].sort() as string[]
@@ -224,8 +224,7 @@ export default function CatalogoEquiposView({ vista }: CatalogoEquiposViewProps)
         (estadoFiltro === '__ALL__' || eq.estado === estadoFiltro) &&
         (usoFiltro === '__ALL__' || (usoFiltro === 'con_uso' ? tieneUso : !tieneUso)) &&
         (marcaFiltro === '__ALL__' || eq.marca === marcaFiltro) &&
-        (searchTerm === '' ||
-          normalizeStr(`${eq.codigo || ''} ${eq.descripcion || ''} ${eq.marca || ''}`).includes(searchTerm.toLowerCase()))
+        coincideBusqueda(`${eq.codigo || ''} ${eq.descripcion || ''} ${eq.marca || ''}`, searchTerm)
       )
     })
   }, [equipos, categoriaFiltro, estadoFiltro, usoFiltro, marcaFiltro, searchTerm])

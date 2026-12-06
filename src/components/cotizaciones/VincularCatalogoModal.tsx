@@ -1,6 +1,6 @@
 'use client'
 
-import { normalizeStr } from '@/lib/utils'
+import { coincideBusqueda } from '@/lib/utils'
 
 import { useEffect, useState } from 'react'
 import { Search, Link2, Plus, X } from 'lucide-react'
@@ -93,7 +93,7 @@ export default function VincularCatalogoModal({ item, isOpen, onClose, onVincula
 
   const equiposFiltrados = equipos.filter(eq =>
     (filtroCategoria === '__ALL__' || eq.categoriaId === filtroCategoria) &&
-    (normalizeStr(`${eq.codigo} ${eq.descripcion} ${eq.marca || ''}`).includes(filtro.toLowerCase()))
+    coincideBusqueda(`${eq.codigo} ${eq.descripcion} ${eq.marca || ''}`, filtro)
   ).slice(0, 50)
 
   const handleVincularExistente = async (catalogo: CatalogoEquipo) => {

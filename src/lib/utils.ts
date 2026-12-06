@@ -11,6 +11,30 @@ export function normalizeStr(s: string | null | undefined): string {
   return s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 }
 
+/** Deja solo letras y dígitos. Ej: "UT 4-PE" → "ut4pe", "3/4\"" → "34" */
+export function aplanarBusqueda(s: string | null | undefined): string {
+  return normalizeStr(s).replace(/[^a-z0-9]+/g, '')
+}
+
+/**
+ * ¿El texto contiene lo que se escribió en el buscador? Compara sin tildes,
+ * sin mayúsculas y **sin separadores**, así que "UT4", "UT 4" y "ut-4"
+ * encuentran lo mismo.
+ *
+ * Lo de los separadores no es un capricho: las designaciones de tipo del
+ * fabricante llevan espacios, guiones y barras donde nadie se acuerda
+ * (UT 4, FBS 10-6, QUINT-PS/1AC/24DC/10, D-UTTB 2,5/4), y con coincidencia
+ * literal un solo espacio de diferencia dejaba el ítem invisible.
+ *
+ * Es un superconjunto de la coincidencia literal: todo lo que encontraba
+ * antes lo sigue encontrando.
+ */
+export function coincideBusqueda(texto: string, termino: string): boolean {
+  const t = termino.trim()
+  if (!t) return true
+  return aplanarBusqueda(texto).includes(aplanarBusqueda(t))
+}
+
 // 📅 Date formatting utilities
 export const formatDate = (date: Date | string): string => {
   const dateObj = typeof date === 'string' ? new Date(date) : date

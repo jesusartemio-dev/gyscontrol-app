@@ -1,6 +1,6 @@
 'use client'
 
-import { normalizeStr } from '@/lib/utils'
+import { coincideBusqueda } from '@/lib/utils'
 
 import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
@@ -174,7 +174,7 @@ export default function CatalogoEquipoList({ data, onUpdate, onDelete }: Props) 
   const equiposFiltrados = equipos.filter(eq =>
     (categoriaFiltro !== '__ALL__' ? eq.categoriaEquipo?.nombre === categoriaFiltro : true) &&
     (unidadFiltro !== '__ALL__' ? eq.unidad?.nombre === unidadFiltro : true) &&
-    (normalizeStr(`${eq.codigo} ${eq.descripcion}`).includes(textoFiltro.toLowerCase()))
+    coincideBusqueda(`${eq.codigo} ${eq.descripcion}`, textoFiltro)
   )
 
   // Empty state check

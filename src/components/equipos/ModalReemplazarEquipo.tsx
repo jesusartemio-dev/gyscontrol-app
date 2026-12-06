@@ -14,6 +14,7 @@ import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { coincideBusqueda } from '@/lib/utils'
 import {
   Search,
   Filter,
@@ -120,8 +121,7 @@ export default function ModalReemplazarEquipo({
 
   const equiposFiltrados = equipos.filter((e) => {
     const matchCat = categoriaFiltro === 'todas' || e.categoriaId === categoriaFiltro
-    const term = search.toLowerCase()
-    const matchText = e.codigo.toLowerCase().includes(term) || e.descripcion.toLowerCase().includes(term)
+    const matchText = coincideBusqueda(`${e.codigo} ${e.descripcion}`, search)
     return matchCat && matchText
   })
 

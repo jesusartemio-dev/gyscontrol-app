@@ -1,6 +1,6 @@
 'use client'
 
-import { normalizeStr } from '@/lib/utils'
+import { coincideBusqueda } from '@/lib/utils'
 
 // ===================================================
 // 📁 Archivo: EquipoCatalogoModal.tsx
@@ -36,7 +36,7 @@ export default function EquipoCatalogoModal({ abierto, onClose, onSeleccionar }:
 
   const equiposFiltrados = equipos.filter(eq =>
     (filtroCategoria === '__ALL__' || eq.categoriaId === filtroCategoria) &&
-    (normalizeStr(`${eq.codigo} ${eq.descripcion}`).includes(filtroTexto.toLowerCase()))
+    coincideBusqueda(`${eq.codigo} ${eq.descripcion}`, filtroTexto)
   )
 
   return (
