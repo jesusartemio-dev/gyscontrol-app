@@ -147,6 +147,27 @@ export function designacionDe(descripcion: string): string {
   return aplanarBusqueda(descripcion.slice(0, i))
 }
 
+/**
+ * ¿La línea nombra esta designación, entera y en su propio lugar?
+ *
+ * Compara contra los tokens y no contra el texto pegado, para que la
+ * designación tenga que empezar y terminar donde empieza y termina lo que se
+ * escribió: así "ut4" reconoce "UT 4" y "UT4", pero no se cuela dentro de un
+ * "UT40" que es otro producto.
+ */
+function nombraLaDesignacion(tokens: string[], designacion: string): boolean {
+  if (designacion.length < 3) return false
+  for (let i = 0; i < tokens.length; i++) {
+    let junto = ''
+    for (let t = i; t < tokens.length; t++) {
+      junto += aplanarBusqueda(tokens[t])
+      if (junto.length > designacion.length) break
+      if (junto === designacion) return true
+    }
+  }
+  return false
+}
+
 /** Un token es "medida" si trae dígitos: calibre, diámetro, tensión, potencia. */
 function esMedida(token: string): boolean {
   return /\d/.test(token)
@@ -315,20 +336,25 @@ export function emparejarLinea(linea: LineaExtraida, indice: IndiceCatalogo): Li
     }
   }
 
-  // `codigo` queda fuera a propósito. Si fuera un código del catálogo, ya
-  // habríamos salido por arriba; que haya llegado hasta acá significa que no lo
-  // es, y meterlo entre los tokens solo mete ruido: un "12" leído de cualquier
-  // parte se tomaría como una medida pedida y hundiría al candidato correcto.
-  const tokensLinea = tokenizar([linea.descripcion, linea.marca ?? ''].join(' '))
+  // Si el `codigo` fuera del catálogo ya habríamos salido por arriba, así que
+  // lo que llegó hasta acá no lo es. Igual no es basura: en las listas de obra
+  // esa columna trae la **designación del fabricante** ("UT4", "E/UK",
+  // "KLM-A"), y suele ser la única señal fuerte de la fila, porque la
+  // descripción dice "Bornera Simple" y con eso no se empareja nada.
+  //
+  // Se exige que tenga alguna letra. Un código puro numérico sí sería ruido:
+  // un "12" leído de cualquier parte se tomaría como una medida pedida y
+  // hundiría al candidato correcto.
+  const codigoComoTexto = linea.codigo && /[a-zA-Z]/.test(linea.codigo) ? linea.codigo : ''
+  const tokensLinea = tokenizar([linea.descripcion, linea.marca ?? '', codigoComoTexto].join(' '))
 
-  // `orden` es el score más el bono por designación: decide el ranking y la
-  // ventaja. `score` se deja limpio, que es lo que ve la persona en pantalla.
-  const lineaPlana = aplanarBusqueda(`${linea.descripcion} ${linea.marca ?? ''}`)
+  // `orden` es el score más el bono por designación: decide el ranking, la
+  // ventaja y el umbral. `score` se deja limpio, que es lo que ve la persona
+  // en pantalla; inflarlo sería mentirle sobre cuánto calzó el texto.
   const puntuados = equipos
     .map((eq, i) => {
       const score = puntuar(tokensLinea, tokensPorEquipo[i], idf, pesoMaximo)
-      const desig = designaciones[i]
-      const esElProducto = score > 0 && desig.length >= 3 && lineaPlana.includes(desig)
+      const esElProducto = score > 0 && nombraLaDesignacion(tokensLinea, designaciones[i])
       return { eq, score, orden: esElProducto ? score + BONO_DESIGNACION : score }
     })
     .filter(p => p.score >= UMBRAL_DUDOSO)
@@ -347,7 +373,12 @@ export function emparejarLinea(linea: LineaExtraida, indice: IndiceCatalogo): Li
   // Preselecciona solo cuando el primero pasa el umbral Y le saca ventaja al
   // segundo. Un empate técnico entre dos ítems del catálogo es justo el caso
   // donde elegir por la persona sale caro: termina comprado el equipo vecino.
-  if (primero.score >= UMBRAL_PROBABLE && ventaja >= VENTAJA_MINIMA) {
+  //
+  // El umbral se mide sobre `orden`, no sobre `score`: que la línea nombre la
+  // designación entera ("UT4") es tan buena señal como que calce el texto, y
+  // sin eso una fila que dice "Bornera Simple | UT4" no llegaba a 0.62 porque
+  // el catálogo dice "borne" y no "bornera".
+  if (puntuados[0].orden >= UMBRAL_PROBABLE && ventaja >= VENTAJA_MINIMA) {
     return {
       ...linea,
       nivel: primero.score >= 0.9 ? 'exacto' : 'probable',
