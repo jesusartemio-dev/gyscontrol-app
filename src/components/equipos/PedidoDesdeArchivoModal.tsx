@@ -17,7 +17,7 @@ import { useSession } from 'next-auth/react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import {
-  Camera, FileSpreadsheet, Loader2, Check, AlertTriangle,
+  FileSpreadsheet, Loader2, Check, AlertTriangle,
   Trash2, PackagePlus, Search, X, Sparkles, ArrowLeft, Split,
 } from 'lucide-react'
 import {
@@ -25,7 +25,6 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -113,7 +112,6 @@ export function PedidoDesdeArchivoModal({
   const { data: session } = useSession()
   const router = useRouter()
   const inputArchivo = useRef<HTMLInputElement>(null)
-  const inputCamara = useRef<HTMLInputElement>(null)
 
   const [paso, setPaso] = useState<Paso>('subir')
   const [leyendo, setLeyendo] = useState(false)
@@ -178,7 +176,6 @@ export function PedidoDesdeArchivoModal({
     } finally {
       setLeyendo(false)
       if (inputArchivo.current) inputArchivo.current.value = ''
-      if (inputCamara.current) inputCamara.current.value = ''
     }
   }
 
@@ -188,6 +185,10 @@ export function PedidoDesdeArchivoModal({
 
   const problemas = useMemo(() => {
     const p: string[] = []
+    // Lo que pide el pedido urgente va primero: es lo que bloquea el guardado
+    // y lo que la persona tiene delante, abajo del todo, junto al botón.
+    if (modo === 'crear' && !fechaNecesaria) p.push('Falta la fecha en que se necesita')
+    if (modo === 'crear' && !motivoUrgencia.trim()) p.push('Falta el motivo de la urgencia')
     for (const f of incluidas) {
       const n = filas.indexOf(f) + 1
       if (!f.descripcionEdit.trim()) p.push(`Línea ${n}: falta la descripción`)
@@ -196,7 +197,7 @@ export function PedidoDesdeArchivoModal({
       if (f.crearEnCatalogo && !f.categoriaId) p.push(`Línea ${n}: elige una categoría para el catálogo`)
     }
     return p
-  }, [incluidas, filas])
+  }, [incluidas, filas, modo, fechaNecesaria, motivoUrgencia])
 
   const guardar = async () => {
     if (incluidas.length === 0) {
@@ -205,10 +206,6 @@ export function PedidoDesdeArchivoModal({
     }
     if (problemas.length > 0) {
       toast.error(problemas[0])
-      return
-    }
-    if (modo === 'crear' && !motivoUrgencia.trim()) {
-      toast.error('Escribe el motivo de la urgencia')
       return
     }
 
@@ -322,7 +319,7 @@ export function PedidoDesdeArchivoModal({
     <Dialog open={open} onOpenChange={o => !o && !leyendo && !guardando && onClose()}>
       <DialogContent className="max-w-5xl w-full max-h-[92dvh] overflow-hidden flex flex-col p-0 gap-0">
         {/* pr-9: el aspa de cerrar es absoluta y en móvil se le montaba al título. */}
-        <DialogHeader className="px-4 sm:px-5 pt-4 sm:pt-5 pb-3 border-b pr-9 space-y-1 text-left">
+        <DialogHeader className="px-4 sm:px-5 pt-4 sm:pt-5 pb-3 border-b pr-9 space-y-1 text-left shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Sparkles className={cn('h-4 w-4 shrink-0', modo === 'crear' ? 'text-red-600' : 'text-violet-600')} />
             <DialogTitle className="text-sm font-semibold truncate">{titulo}</DialogTitle>
@@ -340,67 +337,24 @@ export function PedidoDesdeArchivoModal({
         </DialogHeader>
 
         {paso === 'subir' && (
-          <div className="px-5 py-6 space-y-5 overflow-y-auto">
-            {modo === 'crear' && (
-              <div className="grid sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="text-xs font-medium mb-1 block">Fecha necesaria *</label>
-                  <Input
-                    type="date"
-                    value={fechaNecesaria}
-                    onChange={e => setFechaNecesaria(e.target.value)}
-                    className="h-9 text-xs"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="text-xs font-medium mb-1 block">Motivo de urgencia *</label>
-                  <Textarea
-                    value={motivoUrgencia}
-                    onChange={e => setMotivoUrgencia(e.target.value)}
-                    placeholder="Por qué no puede esperar la lista técnica..."
-                    className="text-xs min-h-[60px]"
-                  />
-                </div>
-              </div>
-            )}
+          <div className="px-4 sm:px-5 py-5 sm:py-6 space-y-4 overflow-y-auto">
+            {/* Una sola puerta de entrada: adjuntar. La foto en obra ya está
+                tomada y guardada (WhatsApp, galería) antes de abrir esto, así
+                que un botón de cámara era una bifurcación sin uso. El selector
+                del teléfono igual ofrece la cámara si hace falta. */}
+            <button
+              type="button"
+              disabled={leyendo}
+              onClick={() => inputArchivo.current?.click()}
+              className="w-full border-2 border-dashed rounded-lg p-6 sm:p-8 flex flex-col items-center gap-2 hover:border-blue-400 hover:bg-blue-50/50 transition disabled:opacity-50"
+            >
+              <FileSpreadsheet className="h-8 w-8 text-blue-600" />
+              <span className="text-sm font-medium">Adjuntar la lista</span>
+              <span className="text-[11px] text-gray-500 text-center leading-relaxed">
+                Foto de la galería o de WhatsApp, captura, PDF o Excel · hasta 20 MB
+              </span>
+            </button>
 
-            {/* Adjuntar va primero: la foto casi siempre ya está tomada y
-                guardada (WhatsApp, galería), y abrir la cámara es el caso raro. */}
-            <div className="grid sm:grid-cols-2 gap-3">
-              <button
-                type="button"
-                disabled={leyendo}
-                onClick={() => inputArchivo.current?.click()}
-                className="border-2 border-dashed rounded-lg p-5 sm:p-6 flex flex-col items-center gap-2 hover:border-blue-400 hover:bg-blue-50/50 transition disabled:opacity-50"
-              >
-                <FileSpreadsheet className="h-7 w-7 text-blue-600" />
-                <span className="text-sm font-medium">Adjuntar archivo o imagen</span>
-                <span className="text-[11px] text-gray-500 text-center">
-                  De la galería o de WhatsApp · foto, captura, PDF o Excel · hasta 20 MB
-                </span>
-              </button>
-              <button
-                type="button"
-                disabled={leyendo}
-                onClick={() => inputCamara.current?.click()}
-                className="border-2 border-dashed rounded-lg p-5 sm:p-6 flex flex-col items-center gap-2 hover:border-amber-400 hover:bg-amber-50/50 transition disabled:opacity-50"
-              >
-                <Camera className="h-7 w-7 text-amber-600" />
-                <span className="text-sm font-medium">Tomar foto ahora</span>
-                <span className="text-[11px] text-gray-500 text-center">
-                  Abre la cámara: la hoja del cuaderno, la pizarra o la pantalla
-                </span>
-              </button>
-            </div>
-
-            <input
-              ref={inputCamara}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="hidden"
-              onChange={e => { const f = e.target.files?.[0]; if (f) leerArchivo(f) }}
-            />
             <input
               ref={inputArchivo}
               type="file"
@@ -426,7 +380,7 @@ export function PedidoDesdeArchivoModal({
 
         {paso === 'revisar' && lectura && (
           <>
-            <div className="px-4 sm:px-5 py-2 border-b bg-gray-50 space-y-1.5">
+            <div className="px-4 sm:px-5 py-2 border-b bg-gray-50 space-y-1.5 shrink-0">
               <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                 <Badge variant="outline" className="h-5">{stats.total} ítems</Badge>
                 <Badge variant="outline" className="h-5 border-emerald-200 bg-emerald-50 text-emerald-700">
@@ -474,17 +428,47 @@ export function PedidoDesdeArchivoModal({
               ))}
             </div>
 
-            {/* En móvil el botón de guardar va ancho y arriba: es el que se
-                busca con el pulgar, y el de volver no debe competir con él. */}
-            <div className="px-4 sm:px-5 py-3 border-t space-y-2">
-              {problemas.length > 0 && (
-                <p className="text-[11px] text-red-600">{problemas[0]}</p>
+            {/* El pie es fijo y acá va todo lo que bloquea el guardado. La
+                fecha y el motivo estaban en el paso de subir: al llegar a
+                revisar desaparecían de la pantalla, y el error decía que
+                faltaba el motivo sin que hubiera dónde escribirlo. */}
+            <div className="px-4 sm:px-5 py-3 border-t space-y-2 shrink-0">
+              {modo === 'crear' && (
+                <div className="rounded-md border border-red-200 bg-red-50/60 p-2 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <label htmlFor="fecha-urgente" className="text-[11px] font-medium text-red-900 shrink-0">
+                      Se necesita el
+                    </label>
+                    <Input
+                      id="fecha-urgente"
+                      type="date"
+                      value={fechaNecesaria}
+                      onChange={e => setFechaNecesaria(e.target.value)}
+                      disabled={guardando}
+                      className="h-9 sm:h-8 text-xs flex-1 bg-white"
+                    />
+                  </div>
+                  <Input
+                    value={motivoUrgencia}
+                    onChange={e => setMotivoUrgencia(e.target.value)}
+                    disabled={guardando}
+                    placeholder="Motivo de la urgencia: por qué no puede esperar la lista *"
+                    className="h-9 sm:h-8 text-xs bg-white"
+                  />
+                </div>
               )}
-              <div className="flex flex-col-reverse sm:flex-row sm:items-center gap-2">
+
+              {problemas.length > 0 && (
+                <p className="text-[11px] text-red-600 font-medium">{problemas[0]}</p>
+              )}
+
+              {/* En móvil el botón de guardar va ancho y arriba: es el que se
+                  busca con el pulgar, y el de volver no debe competir con él. */}
+              <div className="flex flex-col-reverse sm:flex-row sm:items-center gap-1">
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="h-9 sm:h-8 text-xs"
+                  className="h-9 sm:h-8 text-xs self-start"
                   disabled={guardando}
                   onClick={() => setPaso('subir')}
                 >
