@@ -309,6 +309,9 @@ export function PedidoDesdeArchivoModal({
       f => elegido(f) === null && !f.descartoCatalogo && f.candidatos.length > 0,
     ).length,
     partidas: incluidas.filter(f => f.parte).length,
+    otraUnidad: incluidas.filter(
+      f => unidadQueChoca(f, elegido(f), lectura?.unidades ?? []) !== null,
+    ).length,
   }), [incluidas, lectura])
 
   // ── Render ────────────────────────────────────────────────
@@ -410,6 +413,14 @@ export function PedidoDesdeArchivoModal({
                   <Split className="h-3 w-3 shrink-0 mt-px" />
                   Hay renglones que pedían más de un producto y se abrieron en varias filas
                   (marcadas abajo). La cantidad se copió igual en cada parte: revísala.
+                </p>
+              )}
+              {stats.otraUnidad > 0 && (
+                <p className="text-[10px] text-amber-800 flex items-start gap-1 leading-snug">
+                  <AlertTriangle className="h-3 w-3 shrink-0 mt-px" />
+                  {stats.otraUnidad === 1 ? 'Hay 1 ítem que se pidió' : `Hay ${stats.otraUnidad} ítems que se pidieron`}
+                  {' '}en una unidad distinta a la que despacha el catálogo. La cantidad
+                  no se convierte sola: revísala donde está marcado.
                 </p>
               )}
             </div>
@@ -514,6 +525,8 @@ function FilaRevision({
   // había nada que elegir, cuando lo que había era una pregunta sin responder.
   const porElegir = !elegido && !fila.descartoCatalogo && fila.candidatos.length > 0
 
+  const unidadPedida = unidadQueChoca(fila, elegido, unidades)
+
   return (
     <div
       className={cn(
@@ -522,6 +535,7 @@ function FilaRevision({
         !fila.excluida && fila.confianzaLectura === 'baja' && 'border-red-200 bg-red-50/40',
         !fila.excluida && fila.confianzaLectura !== 'baja' && porElegir && 'border-amber-400 bg-amber-50/70',
         !fila.excluida && fila.confianzaLectura !== 'baja' && !elegido && !porElegir && 'border-amber-200 bg-amber-50/40',
+        !fila.excluida && fila.confianzaLectura !== 'baja' && unidadPedida && 'border-amber-300',
       )}
     >
       <div className="flex items-start gap-2">
@@ -662,6 +676,33 @@ function FilaRevision({
             </Button>
           </div>
 
+          {/* La unidad de la lista no es la del catálogo. Nadie convierte por
+              nadie: el sistema no sabe cuántos metros trae un rollo, y
+              adivinarlo sería comprar de más o de menos sin que nadie lo vea. */}
+          {unidadPedida && elegido && !fila.excluida && (
+            <div className="rounded-md border border-amber-300 bg-amber-50 p-2 space-y-1.5">
+              <p className="text-[10px] text-amber-900 leading-snug flex items-start gap-1">
+                <AlertTriangle className="h-3 w-3 shrink-0 mt-px" />
+                <span>
+                  La lista pide <strong>{fila.cantidad} {unidadPedida}</strong> y el catálogo
+                  lo despacha por <strong>{elegido.unidadNombre}</strong>. Va a salir como{' '}
+                  <strong>{fila.cantidadEdit} {elegido.unidadNombre}</strong>: corrige la
+                  cantidad si no es eso.
+                </span>
+              </p>
+              {fila.cantidadEdit !== 1 && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-[10px] bg-white border-amber-400 text-amber-900 hover:bg-amber-100"
+                  onClick={() => onEditar({ cantidadEdit: 1 })}
+                >
+                  Pedir 1 {elegido.unidadNombre}
+                </Button>
+              )}
+            </div>
+          )}
+
           {buscando && !fila.excluida && (
             <BuscadorCatalogo
               inicial={fila.descripcionEdit}
@@ -794,6 +835,30 @@ function BuscadorCatalogo({ inicial, onElegir }: { inicial: string; onElegir: (c
 function primeraLinea(texto: string): string {
   const linea = texto.split('\n')[0].trim()
   return linea.length > 110 ? `${linea.slice(0, 110)}…` : linea
+}
+
+/**
+ * La unidad en la que se pidió el ítem, cuando NO es la que despacha el
+ * catálogo. `null` si coinciden, si no hay ítem de catálogo elegido, o si la
+ * lista no decía ninguna unidad.
+ *
+ * El caso que lo motiva: la lista pide "20 m" de cable y el catálogo lo vende
+ * por rollo. Antes la fila mostraba "20" y "rollo" sin decir nada, y salía un
+ * pedido de 20 rollos. La conversión no se hace sola a propósito: cuántos
+ * metros trae un rollo no está en ningún lado del sistema.
+ *
+ * Si la unidad leída no se reconoce no se avisa nada: un aviso que salta sin
+ * motivo se aprende a ignorar, y entonces no sirve cuando importa.
+ */
+function unidadQueChoca(
+  fila: Fila,
+  cat: Candidato | null,
+  unidades: { id: string; nombre: string }[],
+): string | null {
+  if (!cat) return null
+  const pedida = normalizarUnidad(fila.unidad, unidades)
+  if (!pedida) return null
+  return normalizeStr(pedida) === normalizeStr(cat.unidadNombre) ? null : pedida
 }
 
 /** Casa la unidad leída ("mts", "UND") con una de las del sistema. */
