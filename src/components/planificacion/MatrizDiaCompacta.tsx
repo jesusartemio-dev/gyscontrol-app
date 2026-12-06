@@ -1,8 +1,7 @@
 'use client'
 
-import type { ReactNode } from 'react'
+import { useCallback, useRef, type ReactNode, type UIEvent } from 'react'
 import { cn } from '@/lib/utils'
-import { CONTENEDOR_TABLA_SCROLL } from '@/hooks/useVistaCompacta'
 
 // Componente de matriz persona × día compacta, con franja vertical de
 // departamento y filas coloreadas por área. Unifica el lenguaje visual de
@@ -64,12 +63,12 @@ interface Props<P> {
   hoyKey?: string
 }
 
-function diaInfo(dateStr: string, hoyKey: string): CeldaCtx & { label1: string; label2: string } {
+function diaInfo(dateStr: string, hoyKey: string): CeldaCtx & { dia: string; numero: string } {
   const d = new Date(dateStr + 'T12:00:00Z')
   const dow = d.getUTCDay()
   return {
-    label1: DIAS_LABEL[dow],
-    label2: String(d.getUTCDate()).padStart(2, '0'),
+    dia: DIAS_LABEL[dow],
+    numero: String(d.getUTCDate()).padStart(2, '0'),
     isWeekend: dow === 0 || dow === 6,
     isSaturday: dow === 6,
     isSunday: dow === 0,
@@ -96,65 +95,88 @@ export function MatrizDiaCompacta<P>({
   const gridCols = `12px ${nameColWidthPx}px repeat(${dias.length}, minmax(${colWidthPx}px, 1fr))${conTotal ? ' 64px' : ''}`
   const minWidth = 12 + nameColWidthPx + dias.length * colWidthPx + (conTotal ? 64 : 0)
 
-  return (
-    // Scroll propio, vertical y horizontal, en vez de solo overflow-x. Un
-    // contenedor con overflow en cualquier eje ya es contenedor de scroll, así
-    // que la cabecera solo puede pegarse a ESTE scroll: sin una altura máxima
-    // nunca se despega y el sticky no hace nada. Misma solución que las tablas
-    // anchas del resto de la app (CONTENEDOR_TABLA_SCROLL en useVistaCompacta).
-    // Sin overscroll-contain a propósito: al llegar al final de la matriz la
-    // página sigue bajando.
-    <div className={CONTENEDOR_TABLA_SCROLL}>
-      <div style={{ minWidth: `${minWidth}px` }}>
-        {/* Las dos cabeceras van juntas en un solo sticky: así la de semanas y
-            la de días se pegan como un bloque, sin calcular desplazamientos.
-            Fondo opaco, que si no las filas se ven pasar por debajo. */}
-        <div className="sticky top-0 z-20 bg-white dark:bg-gray-950">
-          {/* Sub-cabecera de semanas (solo multi-semana alineado a lunes) */}
-          {weekSubHeader && weekSubHeader.numSemanas > 1 && (
-            <div style={{ display: 'grid', gridTemplateColumns: gridCols }} className="text-[10px] font-semibold text-muted-foreground border-b bg-muted/20">
-              <div />
-              <div />
-              {Array.from({ length: weekSubHeader.numSemanas }, (_, wi) => {
-                const monday = new Date(weekSubHeader.semanaInicio + 'T00:00:00.000Z')
-                monday.setUTCDate(monday.getUTCDate() + wi * 7)
-                const sunday = new Date(monday.getTime() + 6 * 86400000)
-                const label = `${monday.getUTCDate()} – ${sunday.getUTCDate()} ${sunday.toLocaleDateString('es', { month: 'short', timeZone: 'UTC' })}`
-                return (
-                  <div key={wi} className="col-span-7 text-center py-0.5 border-r last:border-r-0 leading-tight">
-                    {label}
-                  </div>
-                )
-              })}
-              {conTotal && <div />}
-            </div>
-          )}
+  // Con columnas anchas el día y el número caben en un renglón ("Lu 30"), que
+  // es la mitad de alto y deja la cabecera más liviana. En las vistas de varias
+  // semanas las columnas bajan a 34 px y hay que apilarlos.
+  const unaLinea = colWidthPx >= 56
 
-          {/* Cabecera de días */}
-          <div style={{ display: 'grid', gridTemplateColumns: gridCols }} className="text-xs font-medium text-muted-foreground border-b mb-0.5 pb-1">
-            <div />
-            <div className="px-3">Persona</div>
-            {dias.map((dStr) => {
-              const di = diaInfo(dStr, hk)
-              return (
-                <div
-                  key={dStr}
-                  className={cn(
-                    'text-center px-0.5 rounded truncate font-semibold leading-tight',
-                    di.isSaturday && 'text-orange-500 bg-orange-50/60',
-                    di.isSunday && 'text-red-500 bg-red-50/60',
-                    di.isHoy && 'bg-blue-50 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 border-l-2 border-blue-500',
-                  )}
-                >
-                  <div>{di.label1}</div>
-                  <div className="font-mono">{di.label2}</div>
-                </div>
-              )
-            })}
-            {conTotal && <div className="text-center">{totalHeader}</div>}
-          </div>
+  // La cabecera va FUERA del contenedor que hace scroll horizontal. Un elemento
+  // con overflow en cualquier eje ya es contenedor de scroll, así que dentro de
+  // él un `sticky` solo puede pegarse a ese contenedor y no a la ventana: al
+  // bajar la página el contenedor se iba hacia arriba y se llevaba la cabecera
+  // recortada (se veían los números y el día desaparecía). Puesta aparte, su
+  // scroll más cercano es la página y se queda pegada arriba del todo. A cambio
+  // hay que mover su scrollLeft a mano para que siga al cuerpo.
+  const cabeceraRef = useRef<HTMLDivElement>(null)
+  const seguirCabecera = useCallback((e: UIEvent<HTMLDivElement>) => {
+    if (cabeceraRef.current) cabeceraRef.current.scrollLeft = e.currentTarget.scrollLeft
+  }, [])
+
+  const cabeceraDias = (
+    <>
+      {/* Sub-cabecera de semanas (solo multi-semana alineado a lunes) */}
+      {weekSubHeader && weekSubHeader.numSemanas > 1 && (
+        <div style={{ display: 'grid', gridTemplateColumns: gridCols }} className="text-[10px] font-semibold text-muted-foreground border-b bg-muted/20">
+          <div />
+          <div />
+          {Array.from({ length: weekSubHeader.numSemanas }, (_, wi) => {
+            const monday = new Date(weekSubHeader.semanaInicio + 'T00:00:00.000Z')
+            monday.setUTCDate(monday.getUTCDate() + wi * 7)
+            const sunday = new Date(monday.getTime() + 6 * 86400000)
+            const label = `${monday.getUTCDate()} – ${sunday.getUTCDate()} ${sunday.toLocaleDateString('es', { month: 'short', timeZone: 'UTC' })}`
+            return (
+              <div key={wi} className="col-span-7 text-center py-0.5 border-r last:border-r-0 leading-tight">
+                {label}
+              </div>
+            )
+          })}
+          {conTotal && <div />}
         </div>
+      )}
 
+      {/* Cabecera de días */}
+      <div style={{ display: 'grid', gridTemplateColumns: gridCols }} className="text-xs font-medium text-muted-foreground border-b pb-1">
+        <div />
+        <div className="px-3 self-end">Persona</div>
+        {dias.map((dStr) => {
+          const di = diaInfo(dStr, hk)
+          return (
+            <div
+              key={dStr}
+              className={cn(
+                'text-center px-0.5 rounded truncate font-semibold leading-tight self-end',
+                di.isSaturday && 'text-orange-500 bg-orange-50/60',
+                di.isSunday && 'text-red-500 bg-red-50/60',
+                di.isHoy && 'bg-blue-50 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 border-l-2 border-blue-500',
+              )}
+            >
+              {unaLinea ? (
+                <div><span>{di.dia}</span> <span className="font-mono">{di.numero}</span></div>
+              ) : (
+                <>
+                  <div>{di.dia}</div>
+                  <div className="font-mono">{di.numero}</div>
+                </>
+              )}
+            </div>
+          )
+        })}
+        {conTotal && <div className="text-center self-end">{totalHeader}</div>}
+      </div>
+    </>
+  )
+
+  return (
+    <div>
+      {/* Fondo opaco, que si no las filas se ven pasar por debajo. */}
+      <div ref={cabeceraRef} className="sticky top-0 z-20 overflow-x-hidden bg-white dark:bg-gray-950">
+        <div style={{ minWidth: `${minWidth}px` }}>{cabeceraDias}</div>
+      </div>
+
+      {/* Sin overscroll-contain a propósito: al llegar al final de la matriz la
+          página sigue bajando. */}
+      <div className="overflow-x-auto" onScroll={seguirCabecera}>
+        <div style={{ minWidth: `${minWidth}px` }}>
         {/* Grupos por departamento */}
         {grupos.map((grupo, gi) => {
           const ds = DEPT_STYLES[gi % DEPT_STYLES.length]
@@ -215,6 +237,7 @@ export function MatrizDiaCompacta<P>({
             </div>
           )
         })}
+        </div>
       </div>
     </div>
   )
