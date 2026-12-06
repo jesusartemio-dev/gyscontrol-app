@@ -144,29 +144,64 @@ export function tokenizar(texto: string): string[] {
 export function designacionDe(descripcion: string): string {
   const i = descripcion.indexOf(' — ')
   if (i < 0) return ''
-  return aplanarBusqueda(descripcion.slice(0, i))
+  const texto = descripcion.slice(0, i).trim()
+  // No toda raya larga separa una designación: algunas descripciones la usan
+  // como raya de frase ("Ángulo universal para armario AX de poliéster — …").
+  // Una designación de fabricante es corta y de pocas palabras.
+  if (texto.split(/\s+/).length > 4) return ''
+  const plano = aplanarBusqueda(texto)
+  return plano.length >= 3 && plano.length <= 30 ? plano : ''
 }
 
 /**
- * ¿La línea nombra esta designación, entera y en su propio lugar?
- *
- * Compara contra los tokens y no contra el texto pegado, para que la
- * designación tenga que empezar y terminar donde empieza y termina lo que se
- * escribió: así "ut4" reconoce "UT 4" y "UT4", pero no se cuela dentro de un
- * "UT40" que es otro producto.
+ * Tokens para reconocer designaciones: a diferencia de `tokenizar`, conserva
+ * las letras sueltas. El sufijo de "KLM-A" es una sola letra y es parte del
+ * nombre del producto, aunque como palabra no distinga nada.
  */
-function nombraLaDesignacion(tokens: string[], designacion: string): boolean {
-  if (designacion.length < 3) return false
+function tokensCrudos(texto: string): string[] {
+  return separarLetrasDeNumeros(canonizarMedidas(normalizeStr(texto)))
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+}
+
+/** Dónde nombra la línea una designación del catálogo. */
+interface MencionDesignacion {
+  desde: number
+  hasta: number
+  designacion: string
+  equipoIdx: number
+}
+
+/**
+ * Busca las designaciones del catálogo que la línea nombra enteras.
+ *
+ * Compara concatenaciones de tokens consecutivos, no el texto pegado, para
+ * que la designación empiece y termine donde empieza y termina lo escrito:
+ * "ut4" reconoce "UT 4" y "UT4", pero no se cuela dentro de un "UT40".
+ *
+ * Devuelve solo las menciones maximales. "UT4-PE" nombra a la vez "UT 4" y
+ * "UT 4-PE"; la primera está contenida en la segunda y se descarta, porque lo
+ * que se pidió es el borne de tierra y no el de paso.
+ */
+function mencionesDeDesignacion(
+  texto: string,
+  porDesignacion: Map<string, number>,
+): MencionDesignacion[] {
+  const tokens = tokensCrudos(texto)
+  const halladas: MencionDesignacion[] = []
   for (let i = 0; i < tokens.length; i++) {
     let junto = ''
-    for (let t = i; t < tokens.length; t++) {
-      junto += aplanarBusqueda(tokens[t])
-      if (junto.length > designacion.length) break
-      if (junto === designacion) return true
+    for (let t = i; t < tokens.length && junto.length <= 30; t++) {
+      junto += tokens[t]
+      const idx = porDesignacion.get(junto)
+      if (idx !== undefined) halladas.push({ desde: i, hasta: t, designacion: junto, equipoIdx: idx })
     }
   }
-  return false
+  return halladas.filter(m =>
+    !halladas.some(otra => otra !== m && otra.desde <= m.desde && otra.hasta >= m.hasta),
+  )
 }
+
 
 /** Un token es "medida" si trae dígitos: calibre, diámetro, tensión, potencia. */
 function esMedida(token: string): boolean {
@@ -181,6 +216,8 @@ export interface IndiceCatalogo {
   tokensPorEquipo: string[][]
   /** Designación de tipo aplanada de cada equipo, mismo orden que `equipos`. */
   designaciones: string[]
+  /** designación aplanada → índice en `equipos`. Primera gana. */
+  porDesignacion: Map<string, number>
   /** token → peso IDF. Un token que está en todas partes pesa casi nada. */
   idf: Map<string, number>
   /** El IDF del token más raro: lo que vale una medida que el catálogo no conoce. */
@@ -199,11 +236,14 @@ export function construirIndice(equipos: EquipoCatalogo[]): IndiceCatalogo {
   const designaciones: string[] = []
   const frecuencia = new Map<string, number>()
   const porCodigo = new Map<string, number>()
+  const porDesignacion = new Map<string, number>()
 
   equipos.forEach((eq, i) => {
     const tokens = tokenizar(`${eq.descripcion} ${eq.marca} ${eq.categoriaNombre}`)
     tokensPorEquipo.push(tokens)
-    designaciones.push(designacionDe(eq.descripcion))
+    const desig = designacionDe(eq.descripcion)
+    designaciones.push(desig)
+    if (desig && !porDesignacion.has(desig)) porDesignacion.set(desig, i)
     for (const t of new Set(tokens)) {
       frecuencia.set(t, (frecuencia.get(t) ?? 0) + 1)
     }
@@ -220,7 +260,7 @@ export function construirIndice(equipos: EquipoCatalogo[]): IndiceCatalogo {
   }
   const pesoMaximo = Math.log((total + 1) / 2) + 1
 
-  return { equipos, tokensPorEquipo, designaciones, idf, pesoMaximo, porCodigo }
+  return { equipos, tokensPorEquipo, designaciones, porDesignacion, idf, pesoMaximo, porCodigo }
 }
 
 // ── Puntuación ───────────────────────────────────────────────
@@ -249,6 +289,15 @@ function puntuar(
   tokensEquipo: string[],
   idf: Map<string, number>,
   pesoMaximo: number,
+  /**
+   * Deja fuera las medidas y puntúa solo por palabras. Es el modo de rescate:
+   * cuando ninguna medida de la línea existe en el catálogo —"cable 1.5mm GPT"
+   * contra un catálogo que solo tiene GPT-3 en 14 y 16 AWG— el castigo por
+   * medida desconocida deja la línea sin ningún candidato, y la persona se
+   * queda sin nada que elegir. Ofrecerle los GPT-3 que sí hay es mejor que
+   * una pantalla vacía, siempre que no se preseleccione ninguno.
+   */
+  soloPalabras = false,
 ): number {
   if (tokensLinea.length === 0) return 0
   const setEquipo = new Set(tokensEquipo)
@@ -261,6 +310,7 @@ function puntuar(
   let palabrasAcertadas = 0
 
   for (const t of new Set(tokensLinea)) {
+    if (soloPalabras && esMedida(t)) continue
     // Las palabras se cuentan antes de saber si el catálogo las conoce: una
     // línea cuyas palabras el catálogo no ha visto nunca ("guantes de badana
     // talla 9" son EPP, viven en otro catálogo) no puede "acertar" por el 9.
@@ -312,7 +362,7 @@ function puntuar(
  * nada que adivinar.
  */
 export function emparejarLinea(linea: LineaExtraida, indice: IndiceCatalogo): LineaEmparejada {
-  const { equipos, tokensPorEquipo, designaciones, idf, pesoMaximo, porCodigo } = indice
+  const { equipos, tokensPorEquipo, designaciones, porDesignacion, idf, pesoMaximo, porCodigo } = indice
 
   const porCodigoExacto = (() => {
     const cod = normalizeStr(linea.codigo ?? '').trim()
@@ -351,10 +401,16 @@ export function emparejarLinea(linea: LineaExtraida, indice: IndiceCatalogo): Li
   // `orden` es el score más el bono por designación: decide el ranking, la
   // ventaja y el umbral. `score` se deja limpio, que es lo que ve la persona
   // en pantalla; inflarlo sería mentirle sobre cuánto calzó el texto.
+  const nombradas = new Set(
+    mencionesDeDesignacion(
+      `${linea.descripcion} ${codigoComoTexto}`,
+      porDesignacion,
+    ).map(m => m.designacion),
+  )
   const puntuados = equipos
     .map((eq, i) => {
       const score = puntuar(tokensLinea, tokensPorEquipo[i], idf, pesoMaximo)
-      const esElProducto = score > 0 && nombraLaDesignacion(tokensLinea, designaciones[i])
+      const esElProducto = score > 0 && designaciones[i] && nombradas.has(designaciones[i])
       return { eq, score, orden: esElProducto ? score + BONO_DESIGNACION : score }
     })
     .filter(p => p.score >= UMBRAL_DUDOSO)
@@ -364,7 +420,22 @@ export function emparejarLinea(linea: LineaExtraida, indice: IndiceCatalogo): Li
   const candidatos = puntuados.map(p => aCandidato(p.eq, p.score))
 
   if (candidatos.length === 0) {
-    return { ...linea, nivel: 'sin_match', sugeridoId: null, candidatos: [] }
+    // Rescate: puntuar solo por palabras. Si igual no hay nada, ahí sí no está
+    // en el catálogo. Nunca preselecciona: la medida pedida no se verificó.
+    const rescate = equipos
+      .map((eq, i) => ({ eq, score: puntuar(tokensLinea, tokensPorEquipo[i], idf, pesoMaximo, true) }))
+      .filter(p => p.score >= UMBRAL_PROBABLE)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, MAX_CANDIDATOS)
+    if (rescate.length === 0) {
+      return { ...linea, nivel: 'sin_match', sugeridoId: null, candidatos: [] }
+    }
+    return {
+      ...linea,
+      nivel: 'dudoso',
+      sugeridoId: null,
+      candidatos: rescate.map(p => aCandidato(p.eq, p.score)),
+    }
   }
 
   const primero = candidatos[0]
@@ -431,10 +502,38 @@ function aCandidato(eq: EquipoCatalogo, score: number): CandidatoCatalogo {
   }
 }
 
+/** Hasta cuántos ítems se abre una fila que nombra varios productos. */
+const MAX_PARTES = 4
+
+/**
+ * Una fila que nombra dos productos distintos se abre en dos.
+ *
+ * Pasa seguido en las listas de obra: "Soporte final + Señalización" con
+ * "E/UK / KLM-A" en la columna de código son dos artículos escritos en un
+ * renglón. Emparejando la fila entera gana uno solo y el otro desaparece sin
+ * que nadie lo note, que es peor que equivocarse: la compra sale incompleta.
+ *
+ * La cantidad se repite en cada parte, porque el renglón no dice cómo
+ * repartirla. Es un número que la persona tiene que confirmar igual.
+ */
+function separarPorDesignaciones(linea: LineaExtraida, indice: IndiceCatalogo): LineaExtraida[] {
+  const menciones = mencionesDeDesignacion(
+    `${linea.descripcion} ${linea.codigo ?? ''}`,
+    indice.porDesignacion,
+  )
+  const porEquipo = new Map<number, MencionDesignacion>()
+  for (const m of menciones) if (!porEquipo.has(m.equipoIdx)) porEquipo.set(m.equipoIdx, m)
+  if (porEquipo.size < 2 || porEquipo.size > MAX_PARTES) return [linea]
+
+  return [...porEquipo.values()]
+    .sort((a, b) => a.desde - b.desde)
+    .map(m => ({ ...linea, codigo: indice.equipos[m.equipoIdx].codigo }))
+}
+
 export function emparejarLineas(
   lineas: LineaExtraida[],
   equipos: EquipoCatalogo[],
 ): LineaEmparejada[] {
   const indice = construirIndice(equipos)
-  return lineas.map(l => emparejarLinea(l, indice))
+  return lineas.flatMap(l => separarPorDesignaciones(l, indice).map(x => emparejarLinea(x, indice)))
 }
