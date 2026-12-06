@@ -28,7 +28,7 @@
  * ojo humano.
  */
 
-import { normalizeStr } from '@/lib/utils'
+import { normalizeStr, aplanarBusqueda } from '@/lib/utils'
 
 export interface EquipoCatalogo {
   id: string
@@ -107,9 +107,24 @@ function canonizarMedidas(texto: string): string {
     .replace(new RegExp(`(\\d)\\s*(${UNIDADES_PEGADAS})(?![a-z0-9])`, 'g'), '$1 $2')
 }
 
+/**
+ * Separa la designación de tipo que viene pegada: "UT4" → "ut 4".
+ *
+ * En obra nadie recuerda dónde iba el espacio, y la ficha del fabricante lo
+ * pone ("UT 4", "PT 4", "FBS 10-6"). Sin esto, "UT4" queda como un token
+ * único que el catálogo no conoce y que —por tener un dígito— se trata como
+ * medida desconocida: hunde la línea entera a `sin_match`.
+ *
+ * Se aplica a los dos lados, así que es simétrico. Solo para 1-4 letras
+ * seguidas de dígitos: no toca "3g16" ni "a9n18567".
+ */
+function separarLetrasDeNumeros(texto: string): string {
+  return texto.replace(/\b([a-z]{1,4})(\d+)\b/g, '$1 $2')
+}
+
 /** Texto → tokens comparables. */
 export function tokenizar(texto: string): string[] {
-  const base = canonizarMedidas(normalizeStr(texto))
+  const base = separarLetrasDeNumeros(canonizarMedidas(normalizeStr(texto)))
     // los separadores se van, pero la barra de las fracciones se queda
     .replace(/[^a-z0-9/.]+/g, ' ')
     // un punto final o suelto no aporta; el decimal sí
@@ -120,6 +135,16 @@ export function tokenizar(texto: string): string[] {
     // Un token de un solo carácter se descarta salvo que sea un dígito: 1", 2"
     // y 4" son tapones distintos, y tirar el "1" los vuelve indistinguibles.
     .filter(t => (t.length > 1 || /\d/.test(t)) && !VACIAS.has(t))
+}
+
+/**
+ * La designación de tipo del fabricante, que es lo que arranca la descripción
+ * antes del guion largo: "UT 4 — Borne de paso…" → "ut4".
+ */
+export function designacionDe(descripcion: string): string {
+  const i = descripcion.indexOf(' — ')
+  if (i < 0) return ''
+  return aplanarBusqueda(descripcion.slice(0, i))
 }
 
 /** Un token es "medida" si trae dígitos: calibre, diámetro, tensión, potencia. */
@@ -133,6 +158,8 @@ export interface IndiceCatalogo {
   equipos: EquipoCatalogo[]
   /** Tokens de cada equipo, mismo orden que `equipos`. */
   tokensPorEquipo: string[][]
+  /** Designación de tipo aplanada de cada equipo, mismo orden que `equipos`. */
+  designaciones: string[]
   /** token → peso IDF. Un token que está en todas partes pesa casi nada. */
   idf: Map<string, number>
   /** El IDF del token más raro: lo que vale una medida que el catálogo no conoce. */
@@ -148,12 +175,14 @@ export interface IndiceCatalogo {
  */
 export function construirIndice(equipos: EquipoCatalogo[]): IndiceCatalogo {
   const tokensPorEquipo: string[][] = []
+  const designaciones: string[] = []
   const frecuencia = new Map<string, number>()
   const porCodigo = new Map<string, number>()
 
   equipos.forEach((eq, i) => {
     const tokens = tokenizar(`${eq.descripcion} ${eq.marca} ${eq.categoriaNombre}`)
     tokensPorEquipo.push(tokens)
+    designaciones.push(designacionDe(eq.descripcion))
     for (const t of new Set(tokens)) {
       frecuencia.set(t, (frecuencia.get(t) ?? 0) + 1)
     }
@@ -170,7 +199,7 @@ export function construirIndice(equipos: EquipoCatalogo[]): IndiceCatalogo {
   }
   const pesoMaximo = Math.log((total + 1) / 2) + 1
 
-  return { equipos, tokensPorEquipo, idf, pesoMaximo, porCodigo }
+  return { equipos, tokensPorEquipo, designaciones, idf, pesoMaximo, porCodigo }
 }
 
 // ── Puntuación ───────────────────────────────────────────────
@@ -184,6 +213,15 @@ const UMBRAL_DUDOSO = 0.3
 /** Ventaja mínima del primero sobre el segundo para preseleccionar. */
 const VENTAJA_MINIMA = 0.08
 const MAX_CANDIDATOS = 5
+/**
+ * Lo que suma que la designación de tipo del ítem aparezca entera en la línea.
+ *
+ * Hace falta porque las descripciones se referencian entre sí: la del KLM-A
+ * dice "se usa con CLIPFIX 35 y E/UK" y la del E/UK dice "modelo anterior al
+ * CLIPFIX 35". Pidiendo "clipfix 35" los tres empataban en 1.000, y el empate
+ * impide preseleccionar. Ser el CLIPFIX 35 pesa más que mencionarlo.
+ */
+const BONO_DESIGNACION = 0.15
 
 function puntuar(
   tokensLinea: string[],
@@ -253,7 +291,7 @@ function puntuar(
  * nada que adivinar.
  */
 export function emparejarLinea(linea: LineaExtraida, indice: IndiceCatalogo): LineaEmparejada {
-  const { equipos, tokensPorEquipo, idf, pesoMaximo, porCodigo } = indice
+  const { equipos, tokensPorEquipo, designaciones, idf, pesoMaximo, porCodigo } = indice
 
   const porCodigoExacto = (() => {
     const cod = normalizeStr(linea.codigo ?? '').trim()
@@ -283,10 +321,18 @@ export function emparejarLinea(linea: LineaExtraida, indice: IndiceCatalogo): Li
   // parte se tomaría como una medida pedida y hundiría al candidato correcto.
   const tokensLinea = tokenizar([linea.descripcion, linea.marca ?? ''].join(' '))
 
+  // `orden` es el score más el bono por designación: decide el ranking y la
+  // ventaja. `score` se deja limpio, que es lo que ve la persona en pantalla.
+  const lineaPlana = aplanarBusqueda(`${linea.descripcion} ${linea.marca ?? ''}`)
   const puntuados = equipos
-    .map((eq, i) => ({ eq, score: puntuar(tokensLinea, tokensPorEquipo[i], idf, pesoMaximo) }))
+    .map((eq, i) => {
+      const score = puntuar(tokensLinea, tokensPorEquipo[i], idf, pesoMaximo)
+      const desig = designaciones[i]
+      const esElProducto = score > 0 && desig.length >= 3 && lineaPlana.includes(desig)
+      return { eq, score, orden: esElProducto ? score + BONO_DESIGNACION : score }
+    })
     .filter(p => p.score >= UMBRAL_DUDOSO)
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => b.orden - a.orden)
     .slice(0, MAX_CANDIDATOS)
 
   const candidatos = puntuados.map(p => aCandidato(p.eq, p.score))
@@ -296,8 +342,7 @@ export function emparejarLinea(linea: LineaExtraida, indice: IndiceCatalogo): Li
   }
 
   const primero = candidatos[0]
-  const segundo = candidatos[1]
-  const ventaja = primero.score - (segundo?.score ?? 0)
+  const ventaja = puntuados[0].orden - (puntuados[1]?.orden ?? 0)
 
   // Preselecciona solo cuando el primero pasa el umbral Y le saca ventaja al
   // segundo. Un empate técnico entre dos ítems del catálogo es justo el caso
@@ -317,16 +362,26 @@ export function emparejarLinea(linea: LineaExtraida, indice: IndiceCatalogo): Li
 /**
  * Busca un código del catálogo entre las palabras de la línea.
  *
- * Solo acepta palabras de 5 caracteres o más que lleven una letra y un dígito:
- * es la forma de un part number (A9N18567, RXM4AB1F7, 1756-A17) y descarta
- * medidas sueltas y palabras comunes, que si no emparejarían con cualquier
- * código corto del catálogo.
+ * Acepta dos formas, y en los dos casos el código tiene que existir tal cual
+ * en el catálogo:
+ *
+ *  - 5 caracteres o más con letra y dígito: la forma de un part number
+ *    (A9N18567, RXM4AB1F7, 1756-A17).
+ *  - 6 dígitos o más, sin letras: los números de artículo de fabricantes como
+ *    Phoenix Contact (3044102, 3022218) son así. Exigir una letra los dejaba
+ *    invisibles, que es justo al revés de lo que conviene: el código es el
+ *    dato más confiable que puede traer una foto. Con 6 dígitos mínimo no se
+ *    confunde con una cantidad ni con un precio.
+ *
+ * Lo que se descarta en ambos casos son medidas sueltas y palabras comunes,
+ * que si no emparejarían con cualquier código corto del catálogo.
  */
 function buscarCodigoEnTexto(texto: string, porCodigo: Map<string, number>): number | null {
   const palabras = normalizeStr(texto).split(/[^a-z0-9.\-/]+/).filter(Boolean)
   for (const p of palabras) {
-    if (p.length < 5) continue
-    if (!/[a-z]/.test(p) || !/\d/.test(p)) continue
+    const partNumber = p.length >= 5 && /[a-z]/.test(p) && /\d/.test(p)
+    const numeroDeArticulo = /^\d{6,}$/.test(p)
+    if (!partNumber && !numeroDeArticulo) continue
     const i = porCodigo.get(p)
     if (i !== undefined) return i
   }
