@@ -17,8 +17,8 @@ import { useSession } from 'next-auth/react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import {
-  Camera, FileSpreadsheet, Loader2, Upload, Check, AlertTriangle,
-  Trash2, PackagePlus, Search, X, Zap, ArrowLeft,
+  Camera, FileSpreadsheet, Loader2, Check, AlertTriangle,
+  Trash2, PackagePlus, Search, X, Sparkles, ArrowLeft, Split,
 } from 'lucide-react'
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
@@ -57,6 +57,8 @@ interface LineaLeida {
   nivel: NivelMatch
   sugeridoId: string | null
   candidatos: Candidato[]
+  /** Si el renglón escrito pedía varios productos y se abrió en varias filas. */
+  parte?: { numero: number; total: number }
 }
 
 interface RespuestaLectura {
@@ -74,6 +76,12 @@ interface Fila extends LineaLeida {
   elegidoId: string | null
   /** Catálogo elegido a mano por búsqueda, fuera de los candidatos propuestos. */
   extra: Candidato | null
+  /**
+   * La persona miró las opciones y eligió "Ninguno". Se distingue de "todavía
+   * no eligió" a propósito: mientras no decida, el desplegable tiene que
+   * invitar a elegir en vez de aparentar que ya está resuelto.
+   */
+  descartoCatalogo: boolean
   cantidadEdit: number
   descripcionEdit: string
   unidadEdit: string
@@ -155,6 +163,7 @@ export function PedidoDesdeArchivoModal({
           key: `l${i}`,
           elegidoId: l.sugeridoId,
           extra: null,
+          descartoCatalogo: false,
           cantidadEdit: l.cantidad,
           descripcionEdit: l.descripcion,
           unidadEdit: normalizarUnidad(l.unidad, resp.unidades) ?? UNIDAD_FALLBACK,
@@ -296,27 +305,37 @@ export function PedidoDesdeArchivoModal({
     deCatalogo: incluidas.filter(f => elegido(f) !== null).length,
     temporales: incluidas.filter(f => elegido(f) === null).length,
     alCatalogo: incluidas.filter(f => elegido(f) === null && f.crearEnCatalogo).length,
+    // Filas donde hay opciones del catálogo esperando una decisión. No bloquean
+    // el guardado —dejarlas como ítem temporal es una respuesta válida— pero sí
+    // se anuncian, porque son lo único que de verdad pide atención.
+    porElegir: incluidas.filter(
+      f => elegido(f) === null && !f.descartoCatalogo && f.candidatos.length > 0,
+    ).length,
+    partidas: incluidas.filter(f => f.parte).length,
   }), [incluidas, lectura])
 
   // ── Render ────────────────────────────────────────────────
 
-  const titulo = modo === 'crear' ? 'Pedido urgente desde foto' : 'Agregar ítems desde foto o Excel'
+  const titulo = modo === 'crear' ? 'Pedido urgente con IA' : 'Agregar ítems con IA'
 
   return (
     <Dialog open={open} onOpenChange={o => !o && !leyendo && !guardando && onClose()}>
-      <DialogContent className="max-w-5xl w-full max-h-[92vh] overflow-hidden flex flex-col p-0">
-        <DialogHeader className="px-5 pt-5 pb-3 border-b">
-          <div className="flex items-center gap-2">
-            {modo === 'crear' ? <Zap className="h-4 w-4 text-red-600" /> : <Camera className="h-4 w-4 text-amber-600" />}
-            <DialogTitle className="text-sm font-semibold">{titulo}</DialogTitle>
-            {proyectoNombre && (
-              <Badge variant="outline" className="text-[10px] h-5">{proyectoNombre}</Badge>
-            )}
+      <DialogContent className="max-w-5xl w-full max-h-[92dvh] overflow-hidden flex flex-col p-0 gap-0">
+        {/* pr-9: el aspa de cerrar es absoluta y en móvil se le montaba al título. */}
+        <DialogHeader className="px-4 sm:px-5 pt-4 sm:pt-5 pb-3 border-b pr-9 space-y-1 text-left">
+          <div className="flex items-center gap-2 min-w-0">
+            <Sparkles className={cn('h-4 w-4 shrink-0', modo === 'crear' ? 'text-red-600' : 'text-violet-600')} />
+            <DialogTitle className="text-sm font-semibold truncate">{titulo}</DialogTitle>
           </div>
+          {proyectoNombre && (
+            <p className="text-[10px] text-gray-500 font-medium truncate" title={proyectoNombre}>
+              {proyectoNombre}
+            </p>
+          )}
           <DialogDescription className="text-xs text-gray-500">
             {paso === 'subir'
-              ? 'Sube una foto de la lista, una captura, un PDF o un Excel. Después vas a poder revisar línea por línea.'
-              : 'Revisa lo que se leyó. Nada se guarda hasta que le des a Agregar.'}
+              ? 'Adjunta una imagen, un PDF o un Excel con la lista. La IA la transcribe y la busca en el catálogo; después la revisas línea por línea.'
+              : 'Revisa lo que leyó la IA. Nada se guarda hasta que le des a Agregar.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -345,29 +364,31 @@ export function PedidoDesdeArchivoModal({
               </div>
             )}
 
+            {/* Adjuntar va primero: la foto casi siempre ya está tomada y
+                guardada (WhatsApp, galería), y abrir la cámara es el caso raro. */}
             <div className="grid sm:grid-cols-2 gap-3">
               <button
                 type="button"
                 disabled={leyendo}
-                onClick={() => inputCamara.current?.click()}
-                className="border-2 border-dashed rounded-lg p-6 flex flex-col items-center gap-2 hover:border-amber-400 hover:bg-amber-50/50 transition disabled:opacity-50"
+                onClick={() => inputArchivo.current?.click()}
+                className="border-2 border-dashed rounded-lg p-5 sm:p-6 flex flex-col items-center gap-2 hover:border-blue-400 hover:bg-blue-50/50 transition disabled:opacity-50"
               >
-                <Camera className="h-7 w-7 text-amber-600" />
-                <span className="text-sm font-medium">Tomar foto</span>
+                <FileSpreadsheet className="h-7 w-7 text-blue-600" />
+                <span className="text-sm font-medium">Adjuntar archivo o imagen</span>
                 <span className="text-[11px] text-gray-500 text-center">
-                  La hoja del cuaderno, la pizarra o la pantalla
+                  De la galería o de WhatsApp · foto, captura, PDF o Excel · hasta 20 MB
                 </span>
               </button>
               <button
                 type="button"
                 disabled={leyendo}
-                onClick={() => inputArchivo.current?.click()}
-                className="border-2 border-dashed rounded-lg p-6 flex flex-col items-center gap-2 hover:border-blue-400 hover:bg-blue-50/50 transition disabled:opacity-50"
+                onClick={() => inputCamara.current?.click()}
+                className="border-2 border-dashed rounded-lg p-5 sm:p-6 flex flex-col items-center gap-2 hover:border-amber-400 hover:bg-amber-50/50 transition disabled:opacity-50"
               >
-                <FileSpreadsheet className="h-7 w-7 text-blue-600" />
-                <span className="text-sm font-medium">Subir archivo</span>
+                <Camera className="h-7 w-7 text-amber-600" />
+                <span className="text-sm font-medium">Tomar foto ahora</span>
                 <span className="text-[11px] text-gray-500 text-center">
-                  Foto, captura, PDF o Excel · hasta 20 MB
+                  Abre la cámara: la hoja del cuaderno, la pizarra o la pantalla
                 </span>
               </button>
             </div>
@@ -396,35 +417,50 @@ export function PedidoDesdeArchivoModal({
             )}
 
             <p className="text-[11px] text-gray-500 leading-relaxed">
-              Transcribe lo que está escrito, no adivina lo que falta. Las líneas que no
-              encuentre en el catálogo entran con un código temporal y las revisa logística.
+              La IA transcribe lo que está escrito, no adivina lo que falta; el emparejado
+              con el catálogo lo hace el sistema, no la IA. Las líneas que no encuentre
+              entran con un código temporal y las revisa logística.
             </p>
           </div>
         )}
 
         {paso === 'revisar' && lectura && (
           <>
-            <div className="px-5 py-2 border-b bg-gray-50 flex flex-wrap items-center gap-2 text-[11px]">
-              <Badge variant="outline" className="h-5">{stats.total} ítems</Badge>
-              <Badge variant="outline" className="h-5 border-emerald-200 bg-emerald-50 text-emerald-700">
-                {stats.deCatalogo} del catálogo
-              </Badge>
-              {stats.temporales > 0 && (
-                <Badge variant="outline" className="h-5 border-amber-200 bg-amber-50 text-amber-700">
-                  {stats.temporales} temporales
+            <div className="px-4 sm:px-5 py-2 border-b bg-gray-50 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <Badge variant="outline" className="h-5">{stats.total} ítems</Badge>
+                <Badge variant="outline" className="h-5 border-emerald-200 bg-emerald-50 text-emerald-700">
+                  {stats.deCatalogo} del catálogo
                 </Badge>
+                {stats.porElegir > 0 && (
+                  <Badge variant="outline" className="h-5 border-amber-300 bg-amber-100 text-amber-800 font-semibold">
+                    {stats.porElegir} por elegir
+                  </Badge>
+                )}
+                {stats.temporales > 0 && (
+                  <Badge variant="outline" className="h-5 border-amber-200 bg-amber-50 text-amber-700">
+                    {stats.temporales} temporales
+                  </Badge>
+                )}
+                {lectura.resumen.lecturaDudosa > 0 && (
+                  <Badge variant="outline" className="h-5 border-red-200 bg-red-50 text-red-700">
+                    {lectura.resumen.lecturaDudosa} de lectura dudosa
+                  </Badge>
+                )}
+                <span className="text-gray-400 ml-auto truncate max-w-[45%]" title={lectura.archivo}>
+                  {lectura.archivo}
+                </span>
+              </div>
+              {stats.partidas > 0 && (
+                <p className="text-[10px] text-blue-700 flex items-start gap-1 leading-snug">
+                  <Split className="h-3 w-3 shrink-0 mt-px" />
+                  Hay renglones que pedían más de un producto y se abrieron en varias filas
+                  (marcadas abajo). La cantidad se copió igual en cada parte: revísala.
+                </p>
               )}
-              {lectura.resumen.lecturaDudosa > 0 && (
-                <Badge variant="outline" className="h-5 border-red-200 bg-red-50 text-red-700">
-                  {lectura.resumen.lecturaDudosa} de lectura dudosa
-                </Badge>
-              )}
-              <span className="text-gray-400 ml-auto truncate max-w-[40%]" title={lectura.archivo}>
-                {lectura.archivo}
-              </span>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-5 py-3 space-y-2">
+            <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-3 space-y-2">
               {filas.map((f, i) => (
                 <FilaRevision
                   key={f.key}
@@ -438,31 +474,35 @@ export function PedidoDesdeArchivoModal({
               ))}
             </div>
 
-            <div className="px-5 py-3 border-t flex items-center gap-2">
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-8 text-xs"
-                disabled={guardando}
-                onClick={() => setPaso('subir')}
-              >
-                <ArrowLeft className="h-3 w-3 mr-1" /> Otra foto
-              </Button>
+            {/* En móvil el botón de guardar va ancho y arriba: es el que se
+                busca con el pulgar, y el de volver no debe competir con él. */}
+            <div className="px-4 sm:px-5 py-3 border-t space-y-2">
               {problemas.length > 0 && (
-                <span className="text-[11px] text-red-600 truncate">{problemas[0]}</span>
+                <p className="text-[11px] text-red-600">{problemas[0]}</p>
               )}
-              <Button
-                size="sm"
-                className="h-8 text-xs ml-auto"
-                disabled={guardando || incluidas.length === 0 || problemas.length > 0}
-                onClick={guardar}
-              >
-                {guardando ? (
-                  <><Loader2 className="h-3 w-3 animate-spin mr-1" /> Guardando...</>
-                ) : (
-                  <><Check className="h-3 w-3 mr-1" /> Agregar {stats.total} ítem(s)</>
-                )}
-              </Button>
+              <div className="flex flex-col-reverse sm:flex-row sm:items-center gap-2">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-9 sm:h-8 text-xs"
+                  disabled={guardando}
+                  onClick={() => setPaso('subir')}
+                >
+                  <ArrowLeft className="h-3 w-3 mr-1" /> Otro archivo
+                </Button>
+                <Button
+                  size="sm"
+                  className="h-10 sm:h-8 text-xs w-full sm:w-auto sm:ml-auto"
+                  disabled={guardando || incluidas.length === 0 || problemas.length > 0}
+                  onClick={guardar}
+                >
+                  {guardando ? (
+                    <><Loader2 className="h-3 w-3 animate-spin mr-1" /> Guardando...</>
+                  ) : (
+                    <><Check className="h-3 w-3 mr-1" /> Agregar {stats.total} ítem(s)</>
+                  )}
+                </Button>
+              </div>
             </div>
           </>
         )}
@@ -485,13 +525,19 @@ function FilaRevision({
 }) {
   const [buscando, setBuscando] = useState(false)
 
+  // Hay opciones del catálogo esperando una decisión. Es el estado que más se
+  // le pasaba a la gente: el desplegable decía "Ninguno" y parecía que no
+  // había nada que elegir, cuando lo que había era una pregunta sin responder.
+  const porElegir = !elegido && !fila.descartoCatalogo && fila.candidatos.length > 0
+
   return (
     <div
       className={cn(
         'border rounded-lg p-3 space-y-2 transition',
         fila.excluida && 'opacity-45 bg-gray-50',
         !fila.excluida && fila.confianzaLectura === 'baja' && 'border-red-200 bg-red-50/40',
-        !fila.excluida && fila.confianzaLectura !== 'baja' && !elegido && 'border-amber-200 bg-amber-50/40',
+        !fila.excluida && fila.confianzaLectura !== 'baja' && porElegir && 'border-amber-400 bg-amber-50/70',
+        !fila.excluida && fila.confianzaLectura !== 'baja' && !elegido && !porElegir && 'border-amber-200 bg-amber-50/40',
       )}
     >
       <div className="flex items-start gap-2">
@@ -499,6 +545,12 @@ function FilaRevision({
 
         <div className="flex-1 min-w-0 space-y-2">
           <div className="flex flex-wrap items-center gap-1.5">
+            {fila.parte && (
+              <Badge variant="outline" className="h-4 text-[9px] px-1 border-blue-300 bg-blue-50 text-blue-700">
+                <Split className="h-2.5 w-2.5 mr-0.5" />
+                renglón partido · parte {fila.parte.numero} de {fila.parte.total}
+              </Badge>
+            )}
             {fila.confianzaLectura === 'baja' && (
               <Badge variant="outline" className="h-4 text-[9px] px-1 border-red-300 text-red-700">
                 <AlertTriangle className="h-2.5 w-2.5 mr-0.5" /> lectura dudosa
@@ -507,6 +559,10 @@ function FilaRevision({
             {elegido ? (
               <Badge variant="outline" className="h-4 text-[9px] px-1 border-emerald-300 text-emerald-700">
                 {fila.nivel === 'exacto' ? 'catálogo' : 'catálogo (probable)'} · {elegido.codigo}
+              </Badge>
+            ) : porElegir ? (
+              <Badge className="h-4 text-[9px] px-1 bg-amber-500 hover:bg-amber-500 text-white border-transparent">
+                elige una de {fila.candidatos.length} opciones del catálogo
               </Badge>
             ) : (
               <Badge variant="outline" className="h-4 text-[9px] px-1 border-amber-300 text-amber-700">
@@ -519,13 +575,19 @@ function FilaRevision({
             value={fila.descripcionEdit}
             onChange={e => onEditar({ descripcionEdit: e.target.value })}
             disabled={fila.excluida || !!elegido}
-            className="h-8 text-xs"
+            className="h-9 sm:h-8 text-xs"
             placeholder="Descripción del material"
           />
 
-          {elegido && (
+          {(elegido || fila.parte) && (
             <p className="text-[10px] text-gray-500 leading-snug">
-              Se pidió: <span className="italic">{fila.descripcion}</span>
+              {fila.parte ? 'Del renglón: ' : 'Se pidió: '}
+              <span className="italic">{fila.descripcion}</span>
+              {fila.parte && (
+                <span className="text-blue-700">
+                  {' '}· la cantidad se copió del renglón entero, confírmala
+                </span>
+              )}
             </p>
           )}
 
@@ -539,7 +601,7 @@ function FilaRevision({
                 value={fila.cantidadEdit}
                 onChange={e => onEditar({ cantidadEdit: parseFloat(e.target.value) || 0 })}
                 disabled={fila.excluida}
-                className="h-8 w-20 text-xs"
+                className="h-9 sm:h-8 w-20 text-xs"
               />
             </div>
 
@@ -548,7 +610,7 @@ function FilaRevision({
               onValueChange={v => onEditar({ unidadEdit: v })}
               disabled={fila.excluida || !!elegido}
             >
-              <SelectTrigger className="h-8 w-28 text-xs"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="h-9 sm:h-8 w-24 text-xs"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {unidades.map(u => (
                   <SelectItem key={u.id} value={u.nombre} className="text-xs">{u.nombre}</SelectItem>
@@ -556,15 +618,29 @@ function FilaRevision({
               </SelectContent>
             </Select>
 
-            {/* Candidatos del catálogo. 'Ninguno' deja la línea como ítem temporal. */}
+            {/* Candidatos del catálogo. 'Ninguno' deja la línea como ítem temporal.
+                Mientras nadie elija, el control va vacío y en ámbar: mostrar
+                "Ninguno" de entrada hacía pasar por decidido lo que no lo estaba. */}
             {(fila.candidatos.length > 0 || fila.extra) && (
               <Select
-                value={fila.elegidoId ?? '__ninguno__'}
-                onValueChange={v => onEditar({ elegidoId: v === '__ninguno__' ? null : v })}
+                value={fila.elegidoId ?? (fila.descartoCatalogo ? '__ninguno__' : '')}
+                onValueChange={v =>
+                  onEditar({
+                    elegidoId: v === '__ninguno__' ? null : v,
+                    descartoCatalogo: v === '__ninguno__',
+                  })
+                }
                 disabled={fila.excluida}
               >
-                <SelectTrigger className="h-8 text-xs flex-1 min-w-[200px]">
-                  <SelectValue placeholder="Elegir del catálogo" />
+                <SelectTrigger
+                  className={cn(
+                    'h-9 sm:h-8 text-xs flex-1 min-w-[200px]',
+                    porElegir && 'border-amber-400 bg-white ring-1 ring-amber-300',
+                  )}
+                >
+                  <SelectValue
+                    placeholder={`Elegir una de ${fila.candidatos.length} opciones del catálogo`}
+                  />
                 </SelectTrigger>
                 <SelectContent className="max-w-[520px]">
                   <SelectItem value="__ninguno__" className="text-xs">
@@ -584,7 +660,7 @@ function FilaRevision({
             <Button
               variant="ghost"
               size="sm"
-              className="h-8 px-2 text-[11px]"
+              className="h-9 sm:h-8 px-2 text-[11px]"
               disabled={fila.excluida}
               onClick={() => setBuscando(b => !b)}
             >
@@ -594,7 +670,7 @@ function FilaRevision({
             <Button
               variant="ghost"
               size="sm"
-              className="h-8 px-2 text-[11px] text-gray-500 hover:text-red-600"
+              className="h-9 sm:h-8 px-2 text-[11px] text-gray-500 hover:text-red-600"
               onClick={() => onEditar({ excluida: !fila.excluida })}
               title={fila.excluida ? 'Volver a incluir' : 'Quitar esta línea'}
             >
@@ -606,7 +682,7 @@ function FilaRevision({
             <BuscadorCatalogo
               inicial={fila.descripcionEdit}
               onElegir={c => {
-                onEditar({ extra: c, elegidoId: c.equipoId, crearEnCatalogo: false })
+                onEditar({ extra: c, elegidoId: c.equipoId, crearEnCatalogo: false, descartoCatalogo: false })
                 setBuscando(false)
               }}
             />

@@ -212,3 +212,31 @@ describe('emparejarLineas', () => {
     expect(rs[0].candidatos).toHaveLength(0)
   })
 })
+
+describe('un renglón que pide dos productos', () => {
+  const CAT_DESIG: EquipoCatalogo[] = [
+    eq('d1', '1201442', 'E/UK — Tope final para riel DIN 35'),
+    eq('d2', '1004348', 'KLM-A — Soporte de señalización para bornes'),
+  ]
+
+  it('se abre en una fila por producto, y cada una dice que viene partida', () => {
+    const rs = emparejarLineas(
+      [linea({ descripcion: 'Soporte final + Señalización E/UK / KLM-A', cantidad: 2 })],
+      CAT_DESIG,
+    )
+    expect(rs).toHaveLength(2)
+    // Sin esto, en pantalla aparecen dos filas donde se escribió una y parece
+    // que el sistema duplicó algo.
+    expect(rs.map(r => r.parte)).toEqual([
+      { numero: 1, total: 2 },
+      { numero: 2, total: 2 },
+    ])
+    expect(rs.map(r => r.sugeridoId).sort()).toEqual(['d1', 'd2'])
+  })
+
+  it('la fila que nombra un solo producto no se parte ni se marca', () => {
+    const rs = emparejarLineas([linea({ descripcion: 'Tope final E/UK' })], CAT_DESIG)
+    expect(rs).toHaveLength(1)
+    expect(rs[0].parte).toBeUndefined()
+  })
+})

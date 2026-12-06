@@ -70,7 +70,7 @@ import {
   Copy,
   MessageCircle,
   AlignJustify,
-  Camera,
+  Sparkles,
 } from 'lucide-react'
 import Link from 'next/link'
 import type { Proyecto, PedidoEquipo } from '@/types'
@@ -1222,14 +1222,14 @@ export default function ProjectPedidoDetailPage({ params }: PageProps) {
                         onClick={() => setShowDesdeArchivo(true)}
                         disabled={!tieneRol(session, ROLES_ITEM_PEDIDO)}
                       >
-                        <Camera className="h-3 w-3" /> Desde foto o Excel
+                        <Sparkles className="h-3 w-3" /> Agregar con IA
                       </Button>
                     </span>
                   </TooltipTrigger>
                   <TooltipContent>
                     <p className="text-xs">
                       {tieneRol(session, ROLES_ITEM_PEDIDO)
-                        ? 'Lee una lista escrita a mano, una captura, un PDF o un Excel y arma los ítems'
+                        ? 'La IA lee una lista escrita a mano, una captura, un PDF o un Excel y arma los ítems'
                         : 'No tienes permiso para agregar ítems'}
                     </p>
                   </TooltipContent>

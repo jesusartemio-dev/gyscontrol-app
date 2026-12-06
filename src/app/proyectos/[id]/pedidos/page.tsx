@@ -73,7 +73,7 @@ import {
   GripVertical,
   AlignJustify,
   List,
-  Camera,
+  Sparkles,
 } from 'lucide-react'
 import { useVistaCompacta, CONTENEDOR_TABLA_SCROLL, CABECERA_FIJA, CABECERA_FIJA_PAGINA } from '@/hooks/useVistaCompacta'
 import { BarraAvance } from '@/components/shared/BarraAvance'
@@ -852,8 +852,9 @@ export default function PedidosProyectoPage() {
 
   return (
     <div className="space-y-4">
-      {/* Header compacto */}
-      <div className="flex items-start justify-between gap-4">
+      {/* Header compacto. En móvil las acciones bajan: en una sola fila se
+          salían de la pantalla y el botón de crear quedaba cortado. */}
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 sm:gap-4">
         <div className="space-y-1">
           {/* Volver: lo pone la ruta del layout del proyecto (sube un nivel, al proyecto). */}
 
@@ -873,11 +874,11 @@ export default function PedidosProyectoPage() {
         </div>
 
         {/* Acciones */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <Button
             size="sm"
             onClick={() => setShowModalUrgente(true)}
-            className="h-7 text-xs bg-red-600 hover:bg-red-700"
+            className="h-8 sm:h-7 text-xs bg-red-600 hover:bg-red-700"
           >
             <Zap className="h-3 w-3 mr-1" />
             Pedido Urgente
@@ -887,11 +888,11 @@ export default function PedidosProyectoPage() {
               size="sm"
               variant="outline"
               onClick={() => setShowUrgenteFoto(true)}
-              className="h-7 text-xs border-red-300 text-red-700 hover:bg-red-50"
-              title="Crea el pedido urgente y sus ítems leyendo una foto de la lista, un PDF o un Excel"
+              className="h-8 sm:h-7 text-xs border-red-300 text-red-700 hover:bg-red-50"
+              title="Crea el pedido urgente y sus ítems leyendo con IA una imagen, un PDF o un Excel de la lista"
             >
-              <Camera className="h-3 w-3 mr-1" />
-              Urgente desde foto
+              <Sparkles className="h-3 w-3 mr-1" />
+              Urgente IA
             </Button>
           )}
           <PedidoEquipoModalCrear

@@ -49,6 +49,12 @@ export interface LineaExtraida {
   marca: string | null
   codigo: string | null
   confianzaLectura: 'alta' | 'media' | 'baja'
+  /**
+   * Presente solo cuando la fila salió de abrir un renglón que nombraba varios
+   * productos. La pantalla de revisión lo dice: si no, aparecen dos filas donde
+   * la persona escribió una y parece que el sistema duplicó algo.
+   */
+  parte?: { numero: number; total: number }
 }
 
 export interface CandidatoCatalogo {
@@ -525,9 +531,12 @@ function separarPorDesignaciones(linea: LineaExtraida, indice: IndiceCatalogo): 
   for (const m of menciones) if (!porEquipo.has(m.equipoIdx)) porEquipo.set(m.equipoIdx, m)
   if (porEquipo.size < 2 || porEquipo.size > MAX_PARTES) return [linea]
 
-  return [...porEquipo.values()]
-    .sort((a, b) => a.desde - b.desde)
-    .map(m => ({ ...linea, codigo: indice.equipos[m.equipoIdx].codigo }))
+  const partes = [...porEquipo.values()].sort((a, b) => a.desde - b.desde)
+  return partes.map((m, i) => ({
+    ...linea,
+    codigo: indice.equipos[m.equipoIdx].codigo,
+    parte: { numero: i + 1, total: partes.length },
+  }))
 }
 
 export function emparejarLineas(
