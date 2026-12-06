@@ -53,6 +53,7 @@ export async function generarPrellenadoPaso1(opciones: GenerarPrellenadoOpciones
       {
         model: MODELS.sonnet,
         max_tokens: 2048,
+        output_config: { effort: 'medium' as const },
         system: SYSTEM_PRELLENADO_PASO1,
         messages: [{ role: 'user', content: buildUserPrellenadoPaso1(edtsCandidatos, cotizacion) }],
       },

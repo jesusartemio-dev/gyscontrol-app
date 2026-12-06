@@ -12,11 +12,15 @@ const CACHE_WRITE_MULTIPLIER = 1.25
 const CACHE_READ_MULTIPLIER = 0.10
 
 const MODEL_COSTS: Record<string, { input: number; output: number }> = {
+  'claude-sonnet-5-5': { input: 2.0, output: 10.0 },
+  'claude-haiku-5-5': { input: 0.10, output: 0.50 },
+  'claude-opus-5-5': { input: 4.0, output: 20.0 },
+  // Retirados: quedan para que el histórico de /admin/uso-ia siga cuadrando.
   'claude-sonnet-4-5-20250929': { input: 3.0, output: 15.0 },
   'claude-haiku-4-5-20251001': { input: 0.80, output: 4.0 },
 }
 
-const DEFAULT_COST = { input: 3.0, output: 15.0 } // Assume Sonnet pricing if unknown
+const DEFAULT_COST = { input: 2.0, output: 10.0 } // Si no se conoce, se asume Sonnet
 
 export function calculateCost(
   model: string,

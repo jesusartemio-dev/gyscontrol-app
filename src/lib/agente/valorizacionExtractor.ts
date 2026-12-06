@@ -292,6 +292,7 @@ async function callClaude(
   const response = await client.messages.create({
     model,
     max_tokens: 8192,
+    output_config: { effort: 'low' as const },
     system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
     messages: [{ role: 'user', content: userPrompt }],
   })

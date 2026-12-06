@@ -223,6 +223,7 @@ export async function extraerItemsPedido(opts: OpcionesExtraccion): Promise<Resu
   const respuesta = await client.messages.create({
     model: modelo,
     max_tokens: 8192,
+    output_config: { effort: 'low' as const },
     // El system se cachea: en campo se suben varias fotos seguidas del mismo pedido.
     system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
     messages: [{ role: 'user', content: contenido }],

@@ -121,6 +121,7 @@ export async function generarPropuestaConIA(opciones: GenerarPropuestaOpciones):
         {
           model: MODELS.sonnet,
           max_tokens: 4096,
+          output_config: { effort: 'medium' as const },
           system,
           messages: [
             {

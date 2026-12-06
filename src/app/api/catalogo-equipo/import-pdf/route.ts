@@ -172,6 +172,7 @@ Devuelve SOLO un JSON array:
     const message = await client.messages.create({
       model,
       max_tokens: 8192,
+      output_config: { effort: 'low' as const },
       // Cache del system para abaratar imports sucesivos dentro del TTL de 5 min
       system: [
         { type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } },

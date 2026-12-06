@@ -313,6 +313,7 @@ async function preprocessPdfAttachment(
   const response = await client.messages.create({
     model,
     max_tokens: 4096,
+    output_config: { effort: 'medium' as const },
     messages: [
       {
         role: 'user',
@@ -452,6 +453,7 @@ async function callClaudeWithRetry(
   params: {
     model: string
     max_tokens: number
+    output_config: { effort: 'low' | 'medium' | 'high' }
     system: string | Anthropic.Messages.TextBlockParam[]
     tools: Anthropic.Messages.Tool[]
     messages: Anthropic.Messages.MessageParam[]
@@ -735,7 +737,7 @@ export async function POST(request: NextRequest) {
           // Llamada a Claude con exponential backoff en rate limit
           const response = await callClaudeWithRetry(
             client,
-            { model, max_tokens: maxTokens, system: systemBlocks, tools, messages: anthropicMessages },
+            { model, max_tokens: maxTokens, output_config: { effort: 'medium' }, system: systemBlocks, tools, messages: anthropicMessages },
             controller,
             encoder,
             retryCtx

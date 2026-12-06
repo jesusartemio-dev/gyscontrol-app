@@ -100,6 +100,7 @@ export async function generarEsquemasConIA(opciones: GenerarEsquemasOpciones): P
         {
           model: MODELS.sonnet,
           max_tokens: 2048,
+          output_config: { effort: 'medium' as const },
           system,
           messages: [{ role: 'user', content: userPrompt + notaCorrectiva }],
         },

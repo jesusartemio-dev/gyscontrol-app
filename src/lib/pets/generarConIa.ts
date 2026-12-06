@@ -202,7 +202,7 @@ async function generarIndice(
   const resp = await (anthropic.messages.create as any)({
     model,
     max_tokens: 4096,
-    temperature: 0.3,
+    output_config: { effort: 'medium' as const },
     system: [{ type: 'text', text: GENERAR_INDICE_PETS_SYSTEM, cache_control: { type: 'ephemeral' } }],
     messages: [{ role: 'user', content: userPrompt }],
   })
@@ -263,7 +263,7 @@ async function generarEtapa(
   const resp = await (anthropic.messages.create as any)({
     model,
     max_tokens: maxTokens,
-    temperature: 0.3,
+    output_config: { effort: 'medium' as const },
     system: [{ type: 'text', text: RELLENAR_ETAPA_PETS_SYSTEM, cache_control: { type: 'ephemeral' } }],
     messages: [{ role: 'user', content: userPrompt }],
   })
@@ -380,7 +380,7 @@ async function generarRestricciones(
   const resp = await (anthropic.messages.create as any)({
     model,
     max_tokens: 2048,
-    temperature: 0.2,
+    output_config: { effort: 'medium' as const },
     system: [{ type: 'text', text: RESTRICCIONES_PETS_SYSTEM, cache_control: { type: 'ephemeral' } }],
     messages: [{ role: 'user', content: userPrompt }],
   })

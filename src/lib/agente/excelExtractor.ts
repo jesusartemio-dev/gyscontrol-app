@@ -557,6 +557,7 @@ async function callClaudeRaw(
   const response = await client.messages.create({
     model,
     max_tokens: maxTokens,
+    output_config: { effort: 'low' as const },
     // Cache del system: en imports multi-hoja, hojas posteriores reutilizan el cache
     system: [
       { type: 'text', text: systemPrompt, cache_control: { type: 'ephemeral' } },

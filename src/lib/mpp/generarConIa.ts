@@ -3,8 +3,11 @@ import { prisma } from '@/lib/prisma'
 import { cargarContextoMpp } from './cargarContexto'
 import { construirPromptAjustes, type AjusteMpp } from './prompts/generarAjustesMpp'
 import { trackUsage } from '@/lib/agente/usageTracker'
+import { MODELS } from '@/lib/agente/models'
 
-const MODEL_HAIKU = 'claude-haiku-4-5-20251001'
+// Del catálogo central y no escrito a mano: así un modelo retirado se cambia
+// en un solo lugar.
+const MODEL_HAIKU = MODELS.haiku
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
 
@@ -70,6 +73,7 @@ export async function* generarMppConIa(
     aiResponse = await anthropic.messages.create({
       model: MODEL_HAIKU,
       max_tokens: 8192,
+      output_config: { effort: 'low' as const },
       messages: [{ role: 'user', content: prompt }],
     })
   } catch (error) {

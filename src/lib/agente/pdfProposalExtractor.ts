@@ -154,6 +154,7 @@ export async function extractPdfProposal(
   const response = await client.messages.create({
     model,
     max_tokens: 4096,
+    output_config: { effort: 'low' as const },
     // Cache del system: extraer varias propuestas en sesion reusa el cache
     system: [
       { type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } },

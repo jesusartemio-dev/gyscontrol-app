@@ -222,6 +222,7 @@ export async function extractCotizacionDocumento(
   const message = await client.messages.create({
     model,
     max_tokens: 4096,
+    output_config: { effort: 'medium' as const },
     system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
     messages: [
       {

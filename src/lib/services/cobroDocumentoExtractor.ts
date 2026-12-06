@@ -494,6 +494,7 @@ export async function extraerDocumentoCobro(
   const message = await client.messages.create({
     model,
     max_tokens: 1024,
+    output_config: { effort: 'low' as const },
     // Cache del system: subir varios documentos seguidos comparte el cache.
     system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
     messages: [{ role: 'user', content: [fileBlock, { type: 'text', text: user }] }],

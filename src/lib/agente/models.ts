@@ -1,11 +1,13 @@
 // src/lib/agente/models.ts
 // Centralized AI model configuration — choose models by task type to optimize cost
 
+// Los IDs van SIN sufijo de fecha: los fechados se retiran (claude-sonnet-4-5-20250929
+// murió el 30-nov-2026 y tumbó todas las funciones de IA con un 404).
 export const MODELS = {
-  // Sonnet: $3/$15 per M tokens — complex reasoning, chat, TDR analysis
-  sonnet: 'claude-sonnet-4-5-20250929',
-  // Haiku: $0.80/$4 per M tokens — structured extraction, OCR, simple tasks
-  haiku: 'claude-haiku-4-5-20251001',
+  // Sonnet: $2/$10 por M tokens — razonamiento, chat, análisis de TDR
+  sonnet: 'claude-sonnet-5-5',
+  // Haiku: $0.10/$0.50 por M tokens — extracción estructurada, OCR, tareas simples
+  haiku: 'claude-haiku-5-5',
 } as const
 
 export type AITask =
@@ -59,4 +61,44 @@ const ENV_OVERRIDES: Record<AITask, string | undefined> = {
  */
 export function getModelForTask(task: AITask): string {
   return ENV_OVERRIDES[task] || TASK_DEFAULTS[task]
+}
+
+/**
+ * Cuánto razona el modelo antes de contestar.
+ *
+ * Los modelos 5.x piensan por defecto (Sonnet arranca en `high`, Haiku en
+ * `medium`) y esos tokens de razonamiento salen del MISMO `max_tokens` que la
+ * respuesta: dejarlo al default haría que una extracción con 2048 tokens de
+ * techo se quede sin presupuesto a mitad del JSON. Los modelos anteriores no
+ * pensaban en absoluto, así que lo más parecido a como venía funcionando esto
+ * —y lo más barato— es `low`, que en los modelos nuevos rinde parecido o mejor
+ * que la generación anterior a tope de esfuerzo. Se sube solo donde el trabajo
+ * es de criterio y no de transcripción.
+ */
+export type AIEffort = 'low' | 'medium' | 'high'
+
+const TASK_EFFORT: Record<AITask, AIEffort> = {
+  'chat': 'medium',                        // elige herramientas y encadena pasos
+  'chat-simple': 'low',
+  'excel-extraction': 'low',
+  'pdf-extraction': 'low',
+  'pdf-extraction-cotizacion': 'medium',   // clasificar equipos/servicios/gastos es criterio
+  'ocr': 'low',
+  'ssoma-iperc': 'medium',                 // matriz de riesgos: razonamiento, no transcripción
+  'ssoma-document': 'medium',
+  'ssoma-epp': 'low',
+  'cronograma-planificacion-ia': 'medium',
+  'pedido-campo': 'low',                   // transcribir letra de obra, no interpretarla
+}
+
+export function getEffortForTask(task: AITask): AIEffort {
+  return TASK_EFFORT[task]
+}
+
+/**
+ * Modelo + esfuerzo listos para desparramar en `messages.create`.
+ * Úsalo en vez de pasar `model` suelto, así el esfuerzo nunca se olvida.
+ */
+export function opcionesModelo(task: AITask) {
+  return { model: getModelForTask(task), output_config: { effort: getEffortForTask(task) } }
 }

@@ -225,6 +225,7 @@ El array "items" debe tener exactamente ${items.length} elementos, uno por cada 
     const message = await client.messages.create({
       model,
       max_tokens: 2048,
+      output_config: { effort: 'low' as const },
       // Cache del system: escanear varias cotizaciones en sesion reusa el cache
       system: [
         { type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } },

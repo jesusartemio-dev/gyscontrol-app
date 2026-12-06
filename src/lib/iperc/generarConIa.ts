@@ -272,7 +272,7 @@ async function resumir(
   const resp = await anthropic.messages.create({
     model: modelo,
     max_tokens: 4000,
-    temperature: 0.3,
+    output_config: { effort: 'medium' as const },
     system: RESUMIR_PLAN_TRABAJO_IPERC_PROMPT,
     messages: [{ role: 'user', content: `CONTEXTO DEL PROYECTO:\n\n${contextoTexto}\n\nGenera el resumen SSOMA para IPERC.` }],
   }, { signal })
@@ -314,7 +314,7 @@ async function generarLote(
   const resp = await (anthropic.messages.create as any)({
     model: modelo,
     max_tokens: maxTokens,
-    temperature: 0.2,
+    output_config: { effort: 'medium' as const },
     system: [
       {
         type: 'text',

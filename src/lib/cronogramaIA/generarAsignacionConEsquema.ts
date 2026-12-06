@@ -101,7 +101,7 @@ export async function generarAsignacionConEsquema(opciones: GenerarAsignacionOpc
     let response: Anthropic.Message
     try {
       response = await anthropic.messages.create(
-        { model: MODELS.sonnet, max_tokens: 4096, system, messages: [{ role: 'user', content: userPrompt }] },
+        { model: MODELS.sonnet, max_tokens: 4096, output_config: { effort: 'medium' as const }, system, messages: [{ role: 'user', content: userPrompt }] },
         { signal }
       )
     } catch (e) {

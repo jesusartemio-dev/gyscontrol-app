@@ -50,6 +50,7 @@ export async function generarSugerenciasCantidad(opciones: GenerarSugerenciasCan
       {
         model: MODELS.sonnet,
         max_tokens: 2048,
+        output_config: { effort: 'medium' as const },
         system: SYSTEM_SUGERIR_CANTIDADES,
         messages: [{ role: 'user', content: buildUserSugerirCantidades(servicios, alcanceLibre, cotizacion) }],
       },

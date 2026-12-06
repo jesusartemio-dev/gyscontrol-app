@@ -94,6 +94,7 @@ async function ejecutarSonnetRegeneracion(
     const response = await anthropic.messages.create({
       model: MODELS.sonnet,
       max_tokens: maxTokens,
+      output_config: { effort: 'medium' as const },
       system: [
         {
           type: 'text',

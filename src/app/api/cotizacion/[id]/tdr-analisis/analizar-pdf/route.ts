@@ -216,6 +216,7 @@ export async function POST(
         const pdfResponse = await client.messages.create({
           model: haikuModel,
           max_tokens: 4096,
+          output_config: { effort: 'medium' as const },
           messages: [{
             role: 'user',
             content: [
@@ -251,6 +252,7 @@ export async function POST(
         const jsonResponse = await client.messages.create({
           model: sonnetModel,
           max_tokens: 8192,
+          output_config: { effort: 'medium' as const },
           system: [
             { type: 'text', text: JSON_EXTRACTION_SYSTEM, cache_control: { type: 'ephemeral' } },
             { type: 'text', text: JSON_EXTRACTION_SCHEMA, cache_control: { type: 'ephemeral' } },

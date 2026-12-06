@@ -44,6 +44,7 @@ async function ejecutarFaseA(
   const response = await anthropic.messages.create({
     model: MODELS.haiku,
     max_tokens: 4096,
+    output_config: { effort: 'medium' as const },
     system: RESUMEN_PROYECTO_PROMPT,
     messages: [
       {
@@ -96,6 +97,7 @@ async function generarSeccion(
     const response = await anthropic.messages.create({
       model: modelo,
       max_tokens: tokensParaIntento,
+      output_config: { effort: 'medium' as const },
       system: [
         {
           type: 'text',

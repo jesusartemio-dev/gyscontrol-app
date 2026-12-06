@@ -136,7 +136,7 @@ export async function* regenerarEtapaPets(
     const resp = await (anthropic.messages.create as (p: unknown) => Promise<Anthropic.Message>)({
       model: modelo,
       max_tokens: 8192,
-      temperature: 0.3,
+      output_config: { effort: 'medium' as const },
       system: [
         { type: 'text', text: RELLENAR_ETAPA_PETS_SYSTEM, cache_control: { type: 'ephemeral' } },
       ],
@@ -285,7 +285,7 @@ export async function* regenerarPasoPets(
     const resp = await (anthropic.messages.create as (p: unknown) => Promise<Anthropic.Message>)({
       model: modelo,
       max_tokens: maxTokens,
-      temperature: 0.3,
+      output_config: { effort: 'medium' as const },
       system: [
         { type: 'text', text: RELLENAR_ETAPA_PETS_SYSTEM, cache_control: { type: 'ephemeral' } },
       ],

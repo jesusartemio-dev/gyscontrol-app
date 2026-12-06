@@ -201,6 +201,7 @@ export async function POST(request: NextRequest) {
     const message = await client.messages.create({
       model,
       max_tokens: 1024,
+      output_config: { effort: 'low' as const },
       // Cache del system: subir varios comprobantes en sesion comparte el cache
       system: [
         { type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } },

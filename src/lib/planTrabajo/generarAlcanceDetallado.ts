@@ -357,6 +357,7 @@ async function generarDescripcionesResumido(
     const response = await anthropic.messages.create({
       model: MODELS.haiku,
       max_tokens: 8192,
+      output_config: { effort: 'medium' as const },
       system: SYSTEM_RESUMEN_EDTS,
       messages: [{ role: 'user', content: buildUserResumenEdts(payload, hechosEtapa1, notaCorrectiva, instruccionesUsuario) }],
     }, { signal })
@@ -490,6 +491,7 @@ async function generarDescripcionesDetallado(
     const response = await anthropic.messages.create({
       model: MODELS.sonnet,
       max_tokens: tokensParaIntento,
+      output_config: { effort: 'medium' as const },
       system: SYSTEM_DETALLE_EDT,
       messages: [{ role: 'user', content: buildUserDetalleEdt(payload, hechosEtapa1, catalogoImagenes, notaCorrectiva, instruccionesUsuario) }],
     }, { signal })
