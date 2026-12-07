@@ -77,7 +77,7 @@ import {
 } from 'lucide-react'
 import { useVistaCompacta, CONTENEDOR_TABLA_SCROLL, CABECERA_FIJA, CABECERA_FIJA_PAGINA } from '@/hooks/useVistaCompacta'
 import { BarraAvance } from '@/components/shared/BarraAvance'
-import { abreviarNombre } from '@/lib/utils'
+import { abreviarNombre, hoyComoFechaSola } from '@/lib/utils'
 
 /** Nombre a mostrar del pedido: el suyo o, si no tiene, el de la lista de la que salió. */
 const nombrePedido = (p: any): string | null => p?.nombre || p?.lista?.nombre || p?.listaEquipo?.nombre || null
@@ -114,18 +114,35 @@ function entregaDeLogistica(pedido: any) {
   const ultima: Date | null = fechas[0] ?? (pedido.fechaEntregaReal ? new Date(pedido.fechaEntregaReal) : null)
 
   if (total > 0 && entregados >= total) {
-    return { tono: 'completo' as const, fecha: ultima, parcial: null, diasVencido: 0 }
+    return { tono: 'completo' as const, fecha: ultima, parcial: null, diasVencido: null }
   }
   if (entregados > 0) {
-    return { tono: 'parcial' as const, fecha: ultima, parcial: `${entregados} de ${total}`, diasVencido: 0 }
+    return { tono: 'parcial' as const, fecha: ultima, parcial: `${entregados} de ${total}`, diasVencido: null }
   }
 
   // Nada entregado: lo único que se puede decir es si ya se pasó de la fecha.
+  //
+  // Las dos fechas se comparan como DÍA y no como instante. `fechaNecesaria` se
+  // guarda a medianoche UTC y `Date.now()` es un instante: pasadas las 19:00 de
+  // Lima ese instante ya cayó en el día UTC siguiente, y un pedido urgente
+  // creado para hoy aparecía "vencido hace 1 d" la misma tarde en que se creó.
+  //
+  // Y la fecha se vence al terminar el día, no al empezarlo: un pedido para el
+  // 6 no está vencido el 6. Por eso 0 es "vence hoy" y no "vencido hace 0 d".
   const necesaria = pedido.fechaNecesaria ? new Date(pedido.fechaNecesaria) : null
   const diasVencido = necesaria
-    ? Math.floor((Date.now() - necesaria.getTime()) / 86400000)
-    : 0
-  return { tono: diasVencido > 0 ? ('vencido' as const) : ('pendiente' as const), fecha: null, parcial: null, diasVencido }
+    ? Math.round(
+        (hoyComoFechaSola().getTime() -
+          Date.UTC(necesaria.getUTCFullYear(), necesaria.getUTCMonth(), necesaria.getUTCDate())) /
+          86400000,
+      )
+    : null
+  return {
+    tono: diasVencido !== null && diasVencido > 0 ? ('vencido' as const) : ('pendiente' as const),
+    fecha: null,
+    parcial: null,
+    diasVencido,
+  }
 }
 import Link from 'next/link'
 import PedidoEquipoModalCrear from '@/components/equipos/PedidoEquipoModalCrear'
@@ -622,6 +639,20 @@ const PedidosTable = memo(function PedidosTable({
                           return (
                             <span className="font-medium text-red-600 whitespace-nowrap">
                               vencido hace {e.diasVencido} d
+                            </span>
+                          )
+                        }
+                        if (e.diasVencido === 0) {
+                          return (
+                            <span className="font-medium text-amber-600 whitespace-nowrap">
+                              vence hoy
+                            </span>
+                          )
+                        }
+                        if (e.diasVencido !== null) {
+                          return (
+                            <span className="text-muted-foreground whitespace-nowrap">
+                              en {-e.diasVencido} d
                             </span>
                           )
                         }
