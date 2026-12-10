@@ -20,6 +20,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -332,12 +333,20 @@ function ModalAgregar({ abierto, onCerrar, proyectoId, yaPuestos, onAgregado }: 
   const [marcados, setMarcados] = useState<Set<number>>(new Set())
   const [abiertos, setAbiertos] = useState<Set<GrupoEntregable>>(new Set())
   const [guardando, setGuardando] = useState(false)
-  // Para lo que no está en la lista de siempre.
+  // Para lo que no está en la lista de siempre. Un título por línea: un
+  // proyecto no lleva "un plano eléctrico", lleva cinco con nombre propio, y
+  // antes había que abrir el modal cinco veces.
   const [tipoLibre, setTipoLibre] = useState('DW')
   const [discLibre, setDiscLibre] = useState('ELE')
-  const [tituloLibre, setTituloLibre] = useState('')
+  const [titulosLibres, setTitulosLibres] = useState('')
 
-  useEffect(() => { if (!abierto) { setMarcados(new Set()); setTituloLibre('') } }, [abierto])
+  useEffect(() => { if (!abierto) { setMarcados(new Set()); setTitulosLibres('') } }, [abierto])
+
+  const libres = useMemo(
+    () => titulosLibres.split('\n').map(t => t.trim()).filter(Boolean),
+    [titulosLibres],
+  )
+  const total = marcados.size + libres.length
 
   const agrupados = useMemo(() => {
     const m = new Map<GrupoEntregable, Array<{ i: number; titulo: string; tipo: string; disciplina: string }>>()
@@ -368,8 +377,8 @@ function ModalAgregar({ abierto, onCerrar, proyectoId, yaPuestos, onAgregado }: 
         formato: s.formato ?? 'Digital', origenSeccion: s.origenSeccion ?? null,
       }
     })
-    if (tituloLibre.trim()) {
-      nuevos.push({ tipo: tipoLibre, disciplina: discLibre, titulo: tituloLibre.trim() })
+    for (const titulo of libres) {
+      nuevos.push({ tipo: tipoLibre, disciplina: discLibre, titulo })
     }
     if (!nuevos.length) { toast.error('Marca al menos un documento'); return }
 
@@ -496,8 +505,13 @@ function ModalAgregar({ abierto, onCerrar, proyectoId, yaPuestos, onAgregado }: 
 
           <div className="space-y-2 rounded-lg border border-dashed p-3">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Otro documento
+              Documentos con nombre propio
             </h3>
+            <p className="text-[10px] leading-snug text-muted-foreground">
+              Van <strong>además</strong> de lo que marques arriba, no en lugar de eso. Si lo
+              que quieres son tus planos con su nombre, escríbelos acá y no marques
+              «Plano eléctrico» en la lista.
+            </p>
             <div className="grid gap-2 sm:grid-cols-[110px_110px_1fr]">
               <div className="space-y-1">
                 <Label className="text-[10px]">Tipo</Label>
@@ -522,23 +536,57 @@ function ModalAgregar({ abierto, onCerrar, proyectoId, yaPuestos, onAgregado }: 
                 </Select>
               </div>
               <div className="space-y-1">
-                <Label className="text-[10px]">Título</Label>
-                <Input
-                  className="h-8 text-xs"
-                  value={tituloLibre}
-                  onChange={e => setTituloLibre(e.target.value)}
-                  placeholder="Ej. Plano de montaje de instrumentos"
+                <Label className="text-[10px]">Títulos — uno por línea</Label>
+                <Textarea
+                  className="min-h-[76px] text-xs"
+                  value={titulosLibres}
+                  onChange={e => setTitulosLibres(e.target.value)}
+                  placeholder={'SOPORTE TAB COM D2112\nSOPORTE TAB COM D2122\nUBICACION DE TABLEROS'}
                 />
+                {libres.length > 0 && (
+                  <p className="text-[10px] text-muted-foreground">
+                    {libres.length} documento{libres.length === 1 ? '' : 's'}{' '}
+                    <span className="font-mono">{tipoLibre}-{discLibre}</span>, uno por línea.
+                  </p>
+                )}
               </div>
             </div>
           </div>
+
+          {/* El resumen antes de guardar. Sin esto, marcar «Plano eléctrico» y
+              además escribir el título real creaba dos documentos —uno con
+              nombre y otro genérico— y nadie se enteraba hasta ver el listado
+              con correlativos de más. */}
+          {total > 0 && (
+            <div className="rounded-lg border bg-muted/40 p-3">
+              <p className="text-xs font-semibold">
+                Se van a crear {total} documento{total === 1 ? '' : 's'}
+              </p>
+              <ul className="mt-1.5 space-y-0.5">
+                {[...marcados].map(i => (
+                  <li key={`m${i}`} className="text-[11px] leading-snug">
+                    <span className="font-mono text-muted-foreground">
+                      {ENTREGABLES_SUGERIDOS[i].tipo}-{ENTREGABLES_SUGERIDOS[i].disciplina}
+                    </span>{' '}
+                    {ENTREGABLES_SUGERIDOS[i].titulo}
+                  </li>
+                ))}
+                {libres.map((t, i) => (
+                  <li key={`l${i}`} className="text-[11px] leading-snug">
+                    <span className="font-mono text-muted-foreground">{tipoLibre}-{discLibre}</span>{' '}
+                    {t}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
 
         <DialogFooter>
           <Button variant="outline" onClick={onCerrar} disabled={guardando}>Cancelar</Button>
-          <Button onClick={guardar} disabled={guardando}>
+          <Button onClick={guardar} disabled={guardando || total === 0}>
             {guardando && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
-            Agregar {marcados.size > 0 && `(${marcados.size})`}
+            Agregar {total > 0 && `(${total})`}
           </Button>
         </DialogFooter>
       </DialogContent>
