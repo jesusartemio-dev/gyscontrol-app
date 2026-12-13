@@ -88,6 +88,8 @@ interface EvidenciaEmbebida {
   registrosCount: number
   fotosCount: number
   tipoCount: Partial<Record<TipoRegistroAvance, number>>
+  /** Lo que se documentó ese día (hasta 3), para distinguir las fichas sin desplegarlas. */
+  descripciones: string[]
 }
 
 // Una entrada por jornada del rango: con evidencia (igual que antes) o sin
@@ -549,8 +551,16 @@ function EvidenciasAvanceListaContenido() {
                   <HardHat className="h-4 w-4 text-gray-400 shrink-0" />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-sm font-medium text-gray-600">{jornada.proyecto.nombre}</span>
-                      <span className="text-[10px] font-mono text-muted-foreground bg-gray-200 px-1.5 py-0.5 rounded shrink-0">
+                      {/* La evidencia no nace con la jornada: se crea el día que alguien
+                          abre el cuaderno. Si nadie lo abrió, no hay nada que listar, y
+                          eso es lo que dice esta fila. */}
+                      <span className="text-sm font-medium text-gray-600">
+                        Hubo jornada, pero nadie abrió el cuaderno
+                      </span>
+                      <span
+                        className="text-[10px] font-mono text-muted-foreground bg-gray-200 px-1.5 py-0.5 rounded shrink-0"
+                        title={jornada.proyecto.nombre}
+                      >
                         {jornada.proyecto.codigo}
                       </span>
                     </div>
@@ -600,16 +610,28 @@ function EvidenciasAvanceListaContenido() {
                 <div className="px-3 py-2">
                   <div className="flex items-center gap-2">
                     <HardHat className="h-4 w-4 text-orange-600 shrink-0" />
-                    {/* El título abre el cuaderno: era un enlace aparte que
-                        ocupaba una fila entera para sí solo. */}
+                    {/* El título abre el cuaderno. Dice QUÉ se hizo ese día: el nombre
+                        del proyecto se repetía idéntico en todas las fichas y no dejaba
+                        distinguir una jornada de otra sin desplegarlas una por una. */}
                     <Link
                       href={`/proyectos/evidencias/${ev.id}`}
-                      className="min-w-0 flex-1 text-sm font-semibold leading-tight truncate hover:text-orange-700 hover:underline"
+                      className={cn(
+                        'min-w-0 flex-1 text-sm leading-tight truncate hover:text-orange-700 hover:underline',
+                        ev.descripciones.length > 0 ? 'font-semibold' : 'font-medium text-amber-700',
+                      )}
+                      title={ev.descripciones.join(' · ') || 'Cuaderno abierto sin registros'}
+                    >
+                      {ev.descripciones[0] ?? 'Cuaderno abierto, sin registros'}
+                    </Link>
+                    {ev.registrosCount > 1 && (
+                      <span className="text-[10px] text-muted-foreground shrink-0">
+                        +{ev.registrosCount - 1}
+                      </span>
+                    )}
+                    <span
+                      className="text-[10px] font-mono text-muted-foreground bg-gray-200 px-1.5 py-0.5 rounded shrink-0"
                       title={jornada.proyecto.nombre}
                     >
-                      {jornada.proyecto.nombre}
-                    </Link>
-                    <span className="text-[10px] font-mono text-muted-foreground bg-gray-200 px-1.5 py-0.5 rounded shrink-0">
                       {jornada.proyecto.codigo}
                     </span>
                     <Badge
@@ -691,9 +713,8 @@ function EvidenciasAvanceListaContenido() {
                         <Users className="h-3 w-3 shrink-0" /> {autores}
                       </span>
                     )}
-                    <span className={cn(ev.registrosCount === 0 && 'text-amber-600')}>
-                      {ev.registrosCount} reg.
-                    </span>
+                    {/* El "0 reg." ya lo dice el título de la ficha; repetirlo era ruido. */}
+                    {ev.registrosCount > 0 && <span>{ev.registrosCount} reg.</span>}
                     {ev.fotosCount > 0 && (
                       <span className="flex items-center gap-1">
                         <ImageIcon className="h-3 w-3" /> {ev.fotosCount}

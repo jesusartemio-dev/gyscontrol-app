@@ -68,7 +68,10 @@ export async function GET(req: NextRequest) {
             createdAt: true,
             updatedAt: true,
             creadoPor: { select: { id: true, name: true } },
-            registros: { select: { id: true, tipo: true, _count: { select: { fotos: true } } } },
+            registros: {
+              select: { id: true, tipo: true, descripcion: true, _count: { select: { fotos: true } } },
+              orderBy: { createdAt: 'asc' },
+            },
           },
         },
       },
@@ -88,6 +91,7 @@ export async function GET(req: NextRequest) {
         registrosCount: number
         fotosCount: number
         tipoCount: Record<string, number>
+        descripciones: string[]
       }
 
       if (j.evidenciaAvance) {
@@ -108,6 +112,13 @@ export async function GET(req: NextRequest) {
           registrosCount: j.evidenciaAvance.registros.length,
           fotosCount,
           tipoCount,
+          // Qué se documentó ese día. La lista solo mostraba el nombre del proyecto,
+          // idéntico en todas las fichas del mismo proyecto: no se podía distinguir
+          // una jornada de otra sin desplegarlas una por una.
+          descripciones: j.evidenciaAvance.registros
+            .map((r) => r.descripcion?.trim())
+            .filter((d): d is string => !!d)
+            .slice(0, 3),
         }
       }
 
