@@ -1,7 +1,7 @@
 'use client'
 
 import { tieneRol } from '@/lib/auth/roles'
-import { Suspense, useMemo, useState } from 'react'
+import { Suspense, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -282,6 +282,31 @@ function EvidenciasAvanceListaContenido() {
   const [jornadaSel, setJornadaSel] = useState<JornadaActiva | null>(null)
   const [confirmEliminar, setConfirmEliminar] = useState<string | null>(null)
   const [confirmCerrar, setConfirmCerrar] = useState<string | null>(null)
+
+  /**
+   * Abre una confirmación desde el menú de acciones, un tick después.
+   * El menú y el diálogo bloquean el fondo con `pointer-events: none` en <body>;
+   * abiertos a la vez, el que se cierra primero restaura el valor equivocado y el
+   * bloqueo se queda puesto. Esperar a que el menú se desmonte lo evita.
+   */
+  const abrirConfirmacion = (set: (v: string | null) => void, id: string) => {
+    setTimeout(() => set(id), 0)
+  }
+
+  /**
+   * Red de seguridad: si aun así quedara el bloqueo puesto sin ningún diálogo
+   * abierto, se quita. Sin esto la única salida es recargar la página.
+   */
+  useEffect(() => {
+    if (confirmCerrar === null && confirmEliminar === null && !dialogAbrir) {
+      const t = setTimeout(() => {
+        if (document.body.style.pointerEvents === 'none') {
+          document.body.style.pointerEvents = ''
+        }
+      }, 300)
+      return () => clearTimeout(t)
+    }
+  }, [confirmCerrar, confirmEliminar, dialogAbrir])
 
   const proyectosQuery = useQuery<ProyectoOpt[]>({
     queryKey: ['proyectos', 'lista-min'],
@@ -634,7 +659,11 @@ function EvidenciasAvanceListaContenido() {
                         {puedeCerrar && (
                           <DropdownMenuItem
                             className="text-orange-700 focus:text-orange-700"
-                            onClick={() => setConfirmCerrar(ev.id)}
+                            // El diálogo se abre DESPUÉS de que el menú termine de cerrarse.
+                            // Si se montan en el mismo tick, los dos se turnan para poner y
+                            // quitar `pointer-events: none` en <body> y el último en salir lo
+                            // deja puesto: la página queda muerta hasta recargar.
+                            onSelect={() => abrirConfirmacion(setConfirmCerrar, ev.id)}
                           >
                             <Lock className="h-3.5 w-3.5 mr-2" /> Cerrar evidencia
                           </DropdownMenuItem>
@@ -642,7 +671,7 @@ function EvidenciasAvanceListaContenido() {
                         {esAdmin && (
                           <DropdownMenuItem
                             className="text-red-600 focus:text-red-600"
-                            onClick={() => setConfirmEliminar(ev.id)}
+                            onSelect={() => abrirConfirmacion(setConfirmEliminar, ev.id)}
                           >
                             <Trash2 className="h-3.5 w-3.5 mr-2" /> Eliminar
                           </DropdownMenuItem>
