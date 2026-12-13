@@ -30,12 +30,29 @@ import {
   PlusCircle,
   Info,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  ChevronDown,
+  Plus
 } from 'lucide-react'
 import { format } from 'date-fns'
 import { es } from 'date-fns/locale'
+import Link from 'next/link'
 import { cn } from '@/lib/utils'
 import { useToast } from '@/hooks/use-toast'
+
+const COLOR_PRIORIDAD: Record<string, string> = {
+  critica: 'text-red-600 bg-red-100',
+  alta: 'text-orange-600 bg-orange-100',
+  media: 'text-yellow-600 bg-yellow-100',
+  baja: 'text-green-600 bg-green-100',
+}
+
+/** Solo tiene sentido al cerrar la tarea: antes, comparar plan contra real engaña. */
+function calcularEficiencia(horasPlan: number, horasReales: number, estado: string): number | null {
+  if (estado !== 'completada') return null
+  if (horasPlan <= 0 || horasReales <= 0) return null
+  return Math.round((horasPlan / horasReales) * 100)
+}
 
 interface TareaAsignada {
   id: string
@@ -50,6 +67,13 @@ interface TareaAsignada {
   horasReales: number
   progreso: number
   estado: string
+  // Ficha de la tarea: vive en la sección plegable "Detalle de la tarea".
+  descripcion?: string
+  actividadNombre?: string | null
+  fechaInicio?: Date | string
+  fechaFin?: Date | string
+  prioridad?: 'baja' | 'media' | 'alta' | 'critica'
+  diasRestantes?: number
 }
 
 interface RegistroHora {
@@ -103,6 +127,9 @@ export function ProgresoHorasModal({ tarea, open, onClose, userId, onActualizado
   const [marcarCompletada, setMarcarCompletada] = useState(false)
   // Fecha de efecto del avance: a qué día pertenece, no cuándo se teclea.
   const [fechaAvance, setFechaAvance] = useState('')
+
+  // Ficha de la tarea: plegada, porque lo que se viene a hacer aquí es avance y horas.
+  const [mostrarDetalle, setMostrarDetalle] = useState(false)
 
   const hoyStr = format(new Date(), 'yyyy-MM-dd')
   // Último día en que ESTA persona imputó horas a la tarea: la mejor pista de cuándo
@@ -170,6 +197,7 @@ export function ProgresoHorasModal({ tarea, open, onClose, userId, onActualizado
       setHorasAprox('')
       setDescAprox('')
       setMostrarFormAprox(false)
+      setMostrarDetalle(false)
       setHorasDia(null)
       setHorasMes({})
       setFechaSeleccionada(hoy)
@@ -285,14 +313,79 @@ export function ProgresoHorasModal({ tarea, open, onClose, userId, onActualizado
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-base">
-            <Clock className="h-4 w-4 text-blue-600" />
-            Horas y avance — {tarea.nombre}
+          <DialogTitle className="flex items-center gap-2 text-base pr-6">
+            <Clock className="h-4 w-4 text-blue-600 shrink-0" />
+            <span className="flex-1">{tarea.nombre}</span>
+            {tarea.prioridad && (
+              <Badge className={`${COLOR_PRIORIDAD[tarea.prioridad] ?? 'text-gray-600 bg-gray-100'} shrink-0 text-[10px]`}>
+                {tarea.prioridad.toUpperCase()}
+              </Badge>
+            )}
           </DialogTitle>
-          <p className="text-xs text-muted-foreground">{tarea.proyectoNombre} / {tarea.edtNombre}</p>
+          <p className="text-xs text-muted-foreground">
+            {tarea.proyectoNombre} / {tarea.edtNombre}
+            {tarea.actividadNombre ? ` / ${tarea.actividadNombre}` : ''}
+          </p>
         </DialogHeader>
 
         <div className="space-y-5 pt-1">
+          {/* Ficha de la tarea — plegada: aquí se viene a mover el avance, no a leer datos */}
+          <div className="rounded-lg border">
+            <button
+              type="button"
+              onClick={() => setMostrarDetalle(v => !v)}
+              className="flex w-full items-center justify-between px-3 py-2 text-xs font-medium text-gray-600 hover:bg-gray-50"
+            >
+              <span className="flex items-center gap-1.5">
+                <Info className="h-3.5 w-3.5" />
+                Detalle de la tarea
+              </span>
+              <ChevronDown className={cn('h-4 w-4 transition-transform', mostrarDetalle && 'rotate-180')} />
+            </button>
+
+            {mostrarDetalle && (
+              <div className="space-y-3 border-t px-3 py-3 text-sm">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <p className="text-xs font-medium text-gray-500">Fecha inicio</p>
+                    <p>{tarea.fechaInicio ? format(new Date(tarea.fechaInicio), 'dd/MM/yyyy', { locale: es }) : '—'}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium text-gray-500">Fecha fin</p>
+                    <p>{tarea.fechaFin ? format(new Date(tarea.fechaFin), 'dd/MM/yyyy', { locale: es }) : '—'}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium text-gray-500">Días restantes</p>
+                    <p className={cn(
+                      'font-semibold',
+                      tarea.diasRestantes === undefined ? 'text-gray-400'
+                        : tarea.diasRestantes < 0 ? 'text-red-600'
+                        : tarea.diasRestantes <= 3 ? 'text-orange-600'
+                        : 'text-green-600',
+                    )}>
+                      {tarea.diasRestantes ?? '—'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium text-gray-500">Eficiencia</p>
+                    {(() => {
+                      const ef = calcularEficiencia(tarea.horasPlan, tarea.horasReales, tarea.estado)
+                      if (ef === null) return <p className="text-gray-400">— (al completar)</p>
+                      const color = ef >= 100 ? 'text-green-600' : ef >= 80 ? 'text-yellow-600' : 'text-red-600'
+                      return <p className={`font-semibold ${color}`}>{ef}%</p>
+                    })()}
+                  </div>
+                </div>
+                {tarea.descripcion && (
+                  <div>
+                    <p className="text-xs font-medium text-gray-500">Descripción</p>
+                    <p className="text-sm">{tarea.descripcion}</p>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
           {/* Resumen de horas */}
           <div className="grid grid-cols-3 gap-3 text-center">
             <div className="rounded-lg border bg-gray-50 px-3 py-2">
@@ -624,8 +717,18 @@ export function ProgresoHorasModal({ tarea, open, onClose, userId, onActualizado
         </div>
 
         {/* Footer */}
-        <div className="flex justify-end gap-2 pt-2 border-t">
+        <div className="flex flex-wrap justify-end gap-2 pt-2 border-t">
           <Button variant="outline" size="sm" onClick={onClose}>Cerrar</Button>
+          <Link
+            href={`/mi-trabajo/timesheet?tareaId=${tarea.id}&proyectoId=${tarea.proyectoId}${tarea.proyectoEdtId ? `&edtId=${tarea.proyectoEdtId}` : ''}&tipo=${tarea.tipo}`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <Button variant="outline" size="sm" title="Registrar horas con detalle (nueva pestaña)">
+              <Plus className="h-3.5 w-3.5 mr-1.5" />
+              Registrar horas
+            </Button>
+          </Link>
           {esOwner && (
             <Button
               size="sm"

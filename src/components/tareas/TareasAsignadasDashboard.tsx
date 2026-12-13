@@ -1,17 +1,10 @@
 'use client'
 
-import React, { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription
-} from '@/components/ui/dialog'
 import {
   Table,
   TableBody,
@@ -29,16 +22,11 @@ import {
   Plus,
   RefreshCw,
   Eye,
-  X,
   AlertCircle,
-  Edit2,
-  Check,
   LayoutGrid,
   List,
-  Zap,
-  BarChart2
+  Zap
 } from 'lucide-react'
-import { Input } from '@/components/ui/input'
 import {
   Select,
   SelectContent,
@@ -46,7 +34,6 @@ import {
   SelectTrigger,
   SelectValue
 } from '@/components/ui/select'
-import { Slider } from '@/components/ui/slider'
 import { useToast } from '@/hooks/use-toast'
 import { format } from 'date-fns'
 import { es } from 'date-fns/locale'
@@ -89,7 +76,6 @@ interface TareasAsignadasDashboardProps {
   tareas?: TareaAsignada[]
   metricas?: Metricas | null
   loading?: boolean
-  onMarcarCompletada?: (tareaId: string, tipo: string) => void
   onRecargar?: () => void
   /**
    * Cambia una fila sin recargar la pantalla. Se usa para todo lo que se edita
@@ -103,7 +89,6 @@ export function TareasAsignadasDashboard({
   tareas = [],
   metricas = null,
   loading = false,
-  onMarcarCompletada,
   onRecargar,
   onTareaActualizada
 }: TareasAsignadasDashboardProps) {
@@ -113,25 +98,10 @@ export function TareasAsignadasDashboard({
   const [filtroPrioridad, setFiltroPrioridad] = useState<string>('todas')
   const [filtroEstado, setFiltroEstado] = useState<string>('activas')
   const [filtroProyecto, setFiltroProyecto] = useState<string>('todos')
-  const [tareaSeleccionada, setTareaSeleccionada] = useState<TareaAsignada | null>(null)
   const [vistaActual, setVistaActual] = useState<'tabla' | 'card'>('tabla')
   const [tareaParaProgreso, setTareaParaProgreso] = useState<TareaAsignada | null>(null)
-
-  // Estados para edición de progreso y estado
-  const [editandoProgreso, setEditandoProgreso] = useState<string | null>(null)
-  const [nuevoProgreso, setNuevoProgreso] = useState<number>(0)
-  const [actualizando, setActualizando] = useState(false)
   const [actualizandoEstado, setActualizandoEstado] = useState<string | null>(null)
-  // Slider de progreso en el modal de detalle
-  const [progresoModal, setProgresoModal] = useState<number>(0)
   const { toast } = useToast()
-
-  // Sincronizar el slider del modal cuando cambia la tarea seleccionada
-  useEffect(() => {
-    if (tareaSeleccionada) {
-      setProgresoModal(tareaSeleccionada.progreso)
-    }
-  }, [tareaSeleccionada])
 
   // Calcular eficiencia (solo cuando la tarea está completada)
   const calcularEficiencia = (horasPlan: number, horasReales: number, estado: string): number | null => {
@@ -140,32 +110,9 @@ export function TareasAsignadasDashboard({
     return Math.round((horasPlan / horasReales) * 100)
   }
 
-  // Actualizar progreso de tarea
-  const actualizarProgreso = async (tarea: TareaAsignada, progreso: number) => {
-    try {
-      setActualizando(true)
-      const response = await fetch('/api/tareas/mis-asignadas', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          tareaId: tarea.id,
-          tipo: tarea.tipo,
-          progreso
-        })
-      })
-
-      if (!response.ok) throw new Error('Error al actualizar')
-
-      toast({ title: 'Progreso actualizado', description: `${progreso}%` })
-      setEditandoProgreso(null)
-      if (onTareaActualizada) onTareaActualizada(tarea.id, { progreso })
-      else onRecargar?.()
-    } catch {
-      toast({ title: 'Error', description: 'No se pudo actualizar el progreso', variant: 'destructive' })
-    } finally {
-      setActualizando(false)
-    }
-  }
+  // El avance ya no se edita desde aquí: va por ProgresoHorasModal, que es el único
+  // sitio donde se dice a qué día pertenece el avance (y eso decide en qué semana
+  // entra en la curva S). Antes el slider del modal de detalle lo fechaba como hoy.
 
   // Actualizar estado de tarea
   const actualizarEstado = async (tarea: TareaAsignada, nuevoEstado: string) => {
@@ -512,17 +459,14 @@ export function TareasAsignadasDashboard({
                           </TableCell>
                           <TableCell className="text-right">
                             <div className="flex items-center justify-end gap-1">
-                              <Button variant="ghost" size="sm" onClick={() => setTareaSeleccionada(tarea)} className="h-7 px-2" title="Ver detalle">
-                                <Eye className="h-3.5 w-3.5" />
-                              </Button>
                               <Button
                                 variant="ghost"
                                 size="sm"
                                 className="h-7 px-2"
-                                title="Ver horas y avance"
+                                title="Abrir: avance, horas y detalle de la tarea"
                                 onClick={() => setTareaParaProgreso(tarea)}
                               >
-                                <BarChart2 className="h-3.5 w-3.5" />
+                                <Eye className="h-3.5 w-3.5" />
                               </Button>
                               <Link
                                 href={`/mi-trabajo/timesheet?tareaId=${tarea.id}&proyectoId=${tarea.proyectoId}${tarea.proyectoEdtId ? `&edtId=${tarea.proyectoEdtId}` : ''}&tipo=${tarea.tipo}`}
@@ -638,9 +582,9 @@ export function TareasAsignadasDashboard({
 
                     {/* Acciones */}
                     <div className="flex gap-2">
-                      <Button size="sm" variant="outline" onClick={() => setTareaSeleccionada(tarea)} className="flex-1 h-8 text-xs">
+                      <Button size="sm" variant="outline" onClick={() => setTareaParaProgreso(tarea)} className="flex-1 h-8 text-xs">
                         <Eye className="h-3 w-3 mr-1" />
-                        Detalles
+                        Avance
                       </Button>
                       <Link
                         href={`/mi-trabajo/timesheet?tareaId=${tarea.id}&proyectoId=${tarea.proyectoId}${tarea.proyectoEdtId ? `&edtId=${tarea.proyectoEdtId}` : ''}&tipo=${tarea.tipo}`}
@@ -662,199 +606,7 @@ export function TareasAsignadasDashboard({
         </div>
       )}
 
-      {/* Modal de detalles */}
-      <Dialog open={!!tareaSeleccionada} onOpenChange={() => setTareaSeleccionada(null)}>
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              {tareaSeleccionada?.nombre}
-              {tareaSeleccionada && (
-                <Badge className={getColorPrioridad(tareaSeleccionada.prioridad)}>
-                  {tareaSeleccionada.prioridad.toUpperCase()}
-                </Badge>
-              )}
-            </DialogTitle>
-            <DialogDescription>Detalles de la tarea asignada</DialogDescription>
-          </DialogHeader>
-
-          {tareaSeleccionada && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <p className="text-sm font-medium text-gray-500">Proyecto</p>
-                  <p className="text-sm">{tareaSeleccionada.proyectoNombre}</p>
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-gray-500">EDT</p>
-                  <p className="text-sm">{tareaSeleccionada.edtNombre}</p>
-                  {tareaSeleccionada.actividadNombre && (
-                    <p className="text-xs text-blue-600 mt-0.5">{tareaSeleccionada.actividadNombre}</p>
-                  )}
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-gray-500">Estado</p>
-                  <Select
-                    value={tareaSeleccionada.estado}
-                    onValueChange={(v) => {
-                      actualizarEstado(tareaSeleccionada, v)
-                      setTareaSeleccionada({ ...tareaSeleccionada, estado: v })
-                    }}
-                    disabled={actualizandoEstado === tareaSeleccionada.id}
-                  >
-                    <SelectTrigger className={`h-8 w-[130px] text-xs font-medium mt-1 ${getEstadoColor(tareaSeleccionada.estado)}`}>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="pendiente">Pendiente</SelectItem>
-                      <SelectItem value="en_progreso">En Progreso</SelectItem>
-                      <SelectItem value="completada">Completada</SelectItem>
-                      <SelectItem value="pausada">Pausada</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-gray-500">Tipo</p>
-                  <p className="text-sm capitalize">{tareaSeleccionada.tipo.replace('_', ' ')}</p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <p className="text-sm font-medium text-gray-500">Fecha Inicio</p>
-                  <p className="text-sm">{format(new Date(tareaSeleccionada.fechaInicio), 'dd/MM/yyyy', { locale: es })}</p>
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-gray-500">Fecha Fin</p>
-                  <p className="text-sm">{format(new Date(tareaSeleccionada.fechaFin), 'dd/MM/yyyy', { locale: es })}</p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-4 gap-4">
-                <div>
-                  <p className="text-sm font-medium text-gray-500">Horas Plan</p>
-                  <p className="text-lg font-semibold">{tareaSeleccionada.horasPlan}h</p>
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-gray-500">Horas Reales</p>
-                  <p className="text-lg font-semibold">{tareaSeleccionada.horasReales}h</p>
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-gray-500">Eficiencia</p>
-                  {(() => {
-                    const eficiencia = calcularEficiencia(tareaSeleccionada.horasPlan, tareaSeleccionada.horasReales, tareaSeleccionada.estado)
-                    if (eficiencia === null) return <p className="text-lg font-semibold text-gray-400">-</p>
-                    const color = eficiencia >= 100 ? 'text-green-600' : eficiencia >= 80 ? 'text-yellow-600' : 'text-red-600'
-                    return <p className={`text-lg font-semibold ${color}`}>{eficiencia}%</p>
-                  })()}
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-gray-500">Días Restantes</p>
-                  <p className={`text-lg font-semibold ${tareaSeleccionada.diasRestantes < 0 ? 'text-red-600' : tareaSeleccionada.diasRestantes <= 3 ? 'text-orange-600' : 'text-green-600'}`}>
-                    {tareaSeleccionada.diasRestantes}
-                  </p>
-                </div>
-              </div>
-
-              <div>
-                <p className="text-sm font-medium text-gray-500 mb-2">Progreso</p>
-                <div className="rounded-lg border px-3 py-3 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-gray-500">Arrastra el slider para actualizar</span>
-                    <span className={`text-sm font-bold px-2 py-0.5 rounded ${
-                      progresoModal >= 100 ? 'bg-green-100 text-green-700' :
-                      progresoModal >= 50 ? 'bg-blue-100 text-blue-700' :
-                      progresoModal > 0 ? 'bg-yellow-100 text-yellow-700' :
-                      'bg-gray-100 text-gray-500'
-                    }`}>
-                      {progresoModal}%
-                    </span>
-                  </div>
-                  <Slider
-                    value={[progresoModal]}
-                    onValueChange={([v]) => setProgresoModal(v)}
-                    max={100}
-                    step={5}
-                    disabled={actualizando}
-                  />
-                  {progresoModal !== tareaSeleccionada.progreso && (() => {
-                    const delta = progresoModal - tareaSeleccionada.progreso
-                    const isAvance = delta > 0
-                    return (
-                      <div className="flex items-center justify-between gap-2 pt-1">
-                        <div className="text-[11px] flex items-center gap-1.5">
-                          <span className={`font-semibold px-1.5 py-0.5 rounded ${isAvance ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
-                            {isAvance ? '+' : ''}{delta}% {isAvance ? 'avanzado' : 'retrocedido'}
-                          </span>
-                          <span className="text-gray-400">{tareaSeleccionada.progreso}% → {progresoModal}%</span>
-                        </div>
-                        <div className="flex gap-1.5">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => setProgresoModal(tareaSeleccionada.progreso)}
-                            disabled={actualizando}
-                            className="h-7 px-2 text-xs"
-                          >
-                            Deshacer
-                          </Button>
-                          <Button
-                            size="sm"
-                            onClick={async () => {
-                              await actualizarProgreso(tareaSeleccionada, progresoModal)
-                            }}
-                            disabled={actualizando}
-                            className="h-7 px-2 text-xs"
-                          >
-                            <Check className="h-3.5 w-3.5 mr-1" />
-                            Guardar
-                          </Button>
-                        </div>
-                      </div>
-                    )
-                  })()}
-                </div>
-              </div>
-
-              {tareaSeleccionada.descripcion && (
-                <div>
-                  <p className="text-sm font-medium text-gray-500">Descripción</p>
-                  <p className="text-sm mt-1">{tareaSeleccionada.descripcion}</p>
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2 pt-4 border-t">
-                <Button variant="outline" onClick={() => setTareaSeleccionada(null)}>
-                  <X className="h-4 w-4 mr-1" />
-                  Cerrar
-                </Button>
-                <Link
-                  href={`/mi-trabajo/timesheet?tareaId=${tareaSeleccionada.id}&proyectoId=${tareaSeleccionada.proyectoId}${tareaSeleccionada.proyectoEdtId ? `&edtId=${tareaSeleccionada.proyectoEdtId}` : ''}&tipo=${tareaSeleccionada.tipo}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <Button>
-                    <Plus className="h-4 w-4 mr-1" />
-                    Registrar Horas
-                  </Button>
-                </Link>
-                {tareaSeleccionada.estado !== 'completada' && onMarcarCompletada && (
-                  <Button
-                    variant="default"
-                    onClick={() => {
-                      onMarcarCompletada(tareaSeleccionada.id, tareaSeleccionada.tipo)
-                      setTareaSeleccionada(null)
-                    }}
-                  >
-                    <CheckSquare className="h-4 w-4 mr-1" />
-                    Completar
-                  </Button>
-                )}
-              </div>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
-
+      {/* Un solo modal: avance, horas y ficha de la tarea */}
       <ProgresoHorasModal
         tarea={tareaParaProgreso}
         open={!!tareaParaProgreso}

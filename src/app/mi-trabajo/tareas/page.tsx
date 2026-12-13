@@ -122,40 +122,6 @@ export default function MisTareasPage() {
     cargarTareas()
   }, [status, session])
 
-  // Marcar tarea como completada
-  const marcarCompletada = async (tareaId: string, tipo: string) => {
-    try {
-      const response = await fetch('/api/tareas/mis-asignadas', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          tareaId,
-          tipo,
-          estado: 'completada'
-        })
-      })
-
-      if (!response.ok) {
-        throw new Error('Error al actualizar tarea')
-      }
-
-      const data = await response.json()
-      if (data.success) {
-        toast({
-          title: 'Tarea completada',
-          description: 'La tarea ha sido marcada como completada'
-        })
-        actualizarTareaLocal(tareaId, { estado: 'completada', progreso: 100 })
-      }
-    } catch (error) {
-      toast({
-        title: 'Error',
-        description: 'No se pudo actualizar la tarea',
-        variant: 'destructive'
-      })
-    }
-  }
-
   // Exportar a CSV
   const exportarCSV = () => {
     if (tareas.length === 0) {
@@ -301,7 +267,6 @@ export default function MisTareasPage() {
         tareas={tareas}
         metricas={metricas}
         loading={loading}
-        onMarcarCompletada={marcarCompletada}
         onRecargar={() => cargarTareas()}
         onTareaActualizada={actualizarTareaLocal}
       />
