@@ -16,13 +16,11 @@ import {
 import {
   CheckSquare,
   Clock,
-  AlertTriangle,
   TrendingUp,
   Calendar,
   Plus,
   RefreshCw,
   Eye,
-  AlertCircle,
   LayoutGrid,
   List,
   Zap
@@ -63,18 +61,8 @@ interface TareaAsignada {
   diasRestantes: number
 }
 
-interface Metricas {
-  totalTareas: number
-  tareasActivas: number
-  tareasCompletadas: number
-  tareasProximasVencer: number
-  tareasVencidas: number
-  horasRegistradas: number
-}
-
 interface TareasAsignadasDashboardProps {
   tareas?: TareaAsignada[]
-  metricas?: Metricas | null
   loading?: boolean
   onRecargar?: () => void
   /**
@@ -87,7 +75,6 @@ interface TareasAsignadasDashboardProps {
 
 export function TareasAsignadasDashboard({
   tareas = [],
-  metricas = null,
   loading = false,
   onRecargar,
   onTareaActualizada
@@ -172,20 +159,36 @@ export function TareasAsignadasDashboard({
     new Map(tareas.map(t => [t.proyectoId, { id: t.proyectoId, nombre: t.proyectoNombre }])).values()
   ).sort((a, b) => a.nombre.localeCompare(b.nombre))
 
-  // Filtrar tareas
-  const tareasPorEstado = filtroEstado === 'activas'
-    ? tareas.filter(t => t.estado === 'en_progreso' || t.estado === 'pendiente')
-    : filtroEstado === 'completadas'
-      ? tareas.filter(t => t.estado === 'completada')
-      : tareas
+  // Ámbito: proyecto + prioridad. Los contadores se cuentan aquí dentro, no sobre
+  // todas las tareas del usuario: si filtras por CJM50, el número que ves es el de
+  // CJM50. Antes el resumen daba el global y no cuadraba con la tabla.
+  const esActiva = (t: TareaAsignada) => t.estado === 'en_progreso' || t.estado === 'pendiente'
+  const esAbierta = (t: TareaAsignada) => t.estado !== 'completada' && t.estado !== 'cancelada'
+  const esPorVencer = (t: TareaAsignada) => esAbierta(t) && t.diasRestantes >= 0 && t.diasRestantes <= 7
+  const esVencida = (t: TareaAsignada) => esAbierta(t) && t.diasRestantes < 0
 
-  const tareasPorProyecto = filtroProyecto === 'todos'
-    ? tareasPorEstado
-    : tareasPorEstado.filter(t => t.proyectoId === filtroProyecto)
+  const tareasAmbito = tareas
+    .filter(t => filtroProyecto === 'todos' || t.proyectoId === filtroProyecto)
+    .filter(t => filtroPrioridad === 'todas' || t.prioridad === filtroPrioridad)
 
-  const tareasFiltradas = filtroPrioridad === 'todas'
-    ? tareasPorProyecto
-    : tareasPorProyecto.filter(t => t.prioridad === filtroPrioridad)
+  const conteos = {
+    activas: tareasAmbito.filter(esActiva).length,
+    por_vencer: tareasAmbito.filter(esPorVencer).length,
+    vencidas: tareasAmbito.filter(esVencida).length,
+    completadas: tareasAmbito.filter(t => t.estado === 'completada').length,
+    todas: tareasAmbito.length,
+  }
+  const horasAmbito = Math.round(tareasAmbito.reduce((s, t) => s + t.horasReales, 0) * 10) / 10
+
+  const tareasFiltradas = tareasAmbito.filter(t => {
+    switch (filtroEstado) {
+      case 'activas': return esActiva(t)
+      case 'por_vencer': return esPorVencer(t)
+      case 'vencidas': return esVencida(t)
+      case 'completadas': return t.estado === 'completada'
+      default: return true
+    }
+  })
 
   const getColorPrioridad = (prioridad: string) => {
     switch (prioridad) {
@@ -219,103 +222,62 @@ export function TareasAsignadasDashboard({
 
   if (loading) {
     return (
-      <div className="space-y-6">
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
+      /* El esqueleto imita la pantalla real: barra de filtros y filas. Antes
+         dibujaba cinco tarjetas grandes que ya no existen. */
+      <div className="space-y-3">
+        <div className="flex flex-wrap gap-1 rounded-lg border bg-white px-2 py-1.5">
           {[...Array(5)].map((_, i) => (
-            <Card key={i}>
-              <CardContent className="p-4">
-                <div className="animate-pulse">
-                  <div className="h-8 w-8 bg-gray-300 rounded mb-2"></div>
-                  <div className="h-6 w-12 bg-gray-300 rounded mb-1"></div>
-                  <div className="h-4 w-20 bg-gray-300 rounded"></div>
-                </div>
-              </CardContent>
-            </Card>
+            <div key={i} className="h-7 w-24 animate-pulse rounded-md bg-gray-200" />
           ))}
         </div>
+        <Card>
+          <CardContent className="space-y-2 p-3">
+            {[...Array(8)].map((_, i) => (
+              <div key={i} className="h-9 animate-pulse rounded bg-gray-100" />
+            ))}
+          </CardContent>
+        </Card>
       </div>
     )
   }
 
   return (
-    <div className="space-y-6">
-      {/* Resumen compacto */}
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="text-gray-500 font-medium">Resumen:</span>
-        <Badge variant="outline" className="font-normal text-blue-600 border-blue-200 bg-blue-50">
-          <CheckSquare className="h-3 w-3 mr-1" />
-          {metricas?.tareasActivas || 0} activas
-        </Badge>
-        <Badge variant="outline" className="font-normal text-green-600 border-green-200 bg-green-50">
-          <TrendingUp className="h-3 w-3 mr-1" />
-          {metricas?.tareasCompletadas || 0} completadas
-        </Badge>
-        <Badge variant="outline" className="font-normal text-orange-600 border-orange-200 bg-orange-50">
-          <AlertTriangle className="h-3 w-3 mr-1" />
-          {metricas?.tareasProximasVencer || 0} por vencer
-        </Badge>
-        {(metricas?.tareasVencidas || 0) > 0 && (
-          <Badge variant="outline" className="font-normal text-red-600 border-red-200 bg-red-50">
-            <AlertCircle className="h-3 w-3 mr-1" />
-            {metricas?.tareasVencidas} vencidas
-          </Badge>
-        )}
-        <Badge variant="outline" className="font-normal text-purple-600 border-purple-200 bg-purple-50">
-          <Clock className="h-3 w-3 mr-1" />
-          {metricas?.horasRegistradas || 0}h registradas
-        </Badge>
-      </div>
-
-      {/* Filtros y controles */}
-      <div className="flex flex-wrap items-center gap-3">
-        {/* Toggle vista */}
-        <div className="flex items-center border rounded-lg p-1 bg-gray-50">
-          <Button
-            variant={vistaActual === 'tabla' ? 'default' : 'ghost'}
-            size="sm"
-            onClick={() => setVistaActual('tabla')}
-            className="h-8 px-3"
-          >
-            <List className="h-4 w-4 mr-1" />
-            Tabla
-          </Button>
-          <Button
-            variant={vistaActual === 'card' ? 'default' : 'ghost'}
-            size="sm"
-            onClick={() => setVistaActual('card')}
-            className="h-8 px-3"
-          >
-            <LayoutGrid className="h-4 w-4 mr-1" />
-            Cards
-          </Button>
+    <div className="space-y-3">
+      {/* Una sola barra: contar y filtrar son lo mismo. Los números SON los botones,
+          así que no hay una fila de resumen y otra de filtros diciendo lo mismo. */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-2 rounded-lg border bg-white px-2 py-1.5">
+        {/* Filtros-contador */}
+        <div className="flex flex-wrap items-center gap-1">
+          {([
+            { key: 'activas', label: 'Activas', n: conteos.activas, color: 'text-blue-700 bg-blue-50 border-blue-200', activo: 'bg-blue-600 text-white border-blue-600' },
+            { key: 'vencidas', label: 'Vencidas', n: conteos.vencidas, color: 'text-red-700 bg-red-50 border-red-200', activo: 'bg-red-600 text-white border-red-600' },
+            { key: 'por_vencer', label: 'Por vencer', n: conteos.por_vencer, color: 'text-orange-700 bg-orange-50 border-orange-200', activo: 'bg-orange-600 text-white border-orange-600' },
+            { key: 'completadas', label: 'Completadas', n: conteos.completadas, color: 'text-green-700 bg-green-50 border-green-200', activo: 'bg-green-600 text-white border-green-600' },
+            { key: 'todas', label: 'Todas', n: conteos.todas, color: 'text-gray-600 bg-gray-50 border-gray-200', activo: 'bg-gray-800 text-white border-gray-800' },
+          ] as const)
+            // Un contador en cero no ocupa sitio, salvo que sea el filtro puesto
+            // (si no, al vaciarlo desaparecería el botón para salir de él).
+            .filter(c => c.n > 0 || c.key === 'todas' || filtroEstado === c.key)
+            .map(c => (
+              <button
+                key={c.key}
+                type="button"
+                onClick={() => setFiltroEstado(c.key)}
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium transition-colors ${
+                  filtroEstado === c.key ? c.activo : `${c.color} hover:brightness-95`
+                }`}
+              >
+                <span className="tabular-nums font-semibold">{c.n}</span>
+                {c.label}
+              </button>
+            ))}
         </div>
 
-        <div className="h-6 w-px bg-gray-200" />
-
-        {/* Filtro estado */}
-        <div className="flex items-center gap-1">
-          {[
-            { key: 'activas', label: 'Activas' },
-            { key: 'completadas', label: 'Completadas' },
-            { key: 'todas', label: 'Todas' }
-          ].map(({ key, label }) => (
-            <Button
-              key={key}
-              variant={filtroEstado === key ? 'default' : 'ghost'}
-              size="sm"
-              onClick={() => setFiltroEstado(key)}
-              className="h-8"
-            >
-              {label}
-            </Button>
-          ))}
-        </div>
-
-        <div className="h-6 w-px bg-gray-200" />
+        <div className="hidden h-5 w-px bg-gray-200 sm:block" />
 
         {/* Filtro proyecto */}
         <Select value={filtroProyecto} onValueChange={setFiltroProyecto}>
-          <SelectTrigger className="h-8 w-[160px]">
+          <SelectTrigger className="h-7 w-[150px] text-xs">
             <SelectValue placeholder="Proyecto" />
           </SelectTrigger>
           <SelectContent>
@@ -330,11 +292,11 @@ export function TareasAsignadasDashboard({
 
         {/* Filtro prioridad */}
         <Select value={filtroPrioridad} onValueChange={setFiltroPrioridad}>
-          <SelectTrigger className="h-8 w-[120px]">
+          <SelectTrigger className="h-7 w-[110px] text-xs">
             <SelectValue placeholder="Prioridad" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="todas">Todas</SelectItem>
+            <SelectItem value="todas">Toda prioridad</SelectItem>
             <SelectItem value="critica">Crítica</SelectItem>
             <SelectItem value="alta">Alta</SelectItem>
             <SelectItem value="media">Media</SelectItem>
@@ -342,11 +304,37 @@ export function TareasAsignadasDashboard({
           </SelectContent>
         </Select>
 
-        {onRecargar && (
-          <Button variant="outline" size="sm" onClick={onRecargar} className="h-8 ml-auto">
-            <RefreshCw className="h-4 w-4" />
-          </Button>
-        )}
+        <div className="ml-auto flex items-center gap-1">
+          <span className="hidden items-center gap-1 text-xs text-gray-500 sm:inline-flex" title="Horas registradas en las tareas que estás viendo">
+            <Clock className="h-3 w-3" />
+            {horasAmbito}h
+          </span>
+          <div className="flex items-center rounded-md border bg-gray-50 p-0.5">
+            <Button
+              variant={vistaActual === 'tabla' ? 'default' : 'ghost'}
+              size="sm"
+              onClick={() => setVistaActual('tabla')}
+              className="h-6 px-2"
+              title="Vista tabla"
+            >
+              <List className="h-3.5 w-3.5" />
+            </Button>
+            <Button
+              variant={vistaActual === 'card' ? 'default' : 'ghost'}
+              size="sm"
+              onClick={() => setVistaActual('card')}
+              className="h-6 px-2"
+              title="Vista tarjetas"
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+          {onRecargar && (
+            <Button variant="ghost" size="sm" onClick={onRecargar} className="h-7 px-2" title="Actualizar">
+              <RefreshCw className="h-3.5 w-3.5" />
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Vista Tabla */}

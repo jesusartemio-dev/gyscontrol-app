@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { CheckSquare, TrendingUp, Filter, AlertCircle, Download } from 'lucide-react'
+import { TrendingUp, AlertCircle, Download } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useSession } from 'next-auth/react'
 import { useToast } from '@/hooks/use-toast'
@@ -192,80 +192,33 @@ export default function MisTareasPage() {
   }
 
   return (
-    <div className="container mx-auto py-6 space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900">Mis Tareas</h1>
-          <p className="text-gray-600 mt-1">
-            Gestiona tus tareas asignadas y registra horas trabajadas
-          </p>
-        </div>
+    <div className="container mx-auto py-4 space-y-3">
+      {/* Cabecera en una línea: lo que importa es la lista, no la portada.
+          Antes tres tarjetas decorativas ("Gestión completa", "Seguimiento de
+          progreso", "Filtros inteligentes") empujaban la tabla fuera de pantalla. */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-xl font-bold text-gray-900">Mis Tareas</h1>
         <div className="flex gap-2">
           <Button
             variant="outline"
+            size="sm"
+            className="h-8"
             onClick={exportarCSV}
             disabled={tareas.length === 0}
           >
-            <Download className="h-4 w-4 mr-2" />
+            <Download className="h-4 w-4 mr-1.5" />
             Exportar CSV
           </Button>
-          <Button variant="outline" onClick={() => router.push('/mi-trabajo/progreso')}>
-            <TrendingUp className="h-4 w-4 mr-2" />
+          <Button variant="outline" size="sm" className="h-8" onClick={() => router.push('/mi-trabajo/progreso')}>
+            <TrendingUp className="h-4 w-4 mr-1.5" />
             Ver Progreso
           </Button>
         </div>
       </div>
 
-      {/* Informacion del sistema */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center space-x-2">
-              <CheckSquare className="h-8 w-8 text-blue-500" />
-              <div>
-                <p className="text-lg font-semibold">Gestion Completa</p>
-                <p className="text-sm text-gray-600">
-                  Todas tus tareas asignadas en un solo lugar
-                </p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center space-x-2">
-              <TrendingUp className="h-8 w-8 text-green-500" />
-              <div>
-                <p className="text-lg font-semibold">Seguimiento de Progreso</p>
-                <p className="text-sm text-gray-600">
-                  Monitorea el avance y fechas de vencimiento
-                </p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-4">
-            <div className="flex items-center space-x-2">
-              <Filter className="h-8 w-8 text-purple-500" />
-              <div>
-                <p className="text-lg font-semibold">Filtros Inteligentes</p>
-                <p className="text-sm text-gray-600">
-                  Filtra por prioridad y estado
-                </p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
       {/* Dashboard de tareas asignadas */}
       <TareasAsignadasDashboard
         tareas={tareas}
-        metricas={metricas}
         loading={loading}
         onRecargar={() => cargarTareas()}
         onTareaActualizada={actualizarTareaLocal}
