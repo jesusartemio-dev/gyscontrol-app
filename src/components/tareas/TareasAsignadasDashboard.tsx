@@ -85,6 +85,7 @@ export function TareasAsignadasDashboard({
   const [filtroPrioridad, setFiltroPrioridad] = useState<string>('todas')
   const [filtroEstado, setFiltroEstado] = useState<string>('activas')
   const [filtroProyecto, setFiltroProyecto] = useState<string>('todos')
+  const [filtroEdt, setFiltroEdt] = useState<string>('todos')
   const [vistaActual, setVistaActual] = useState<'tabla' | 'card'>('tabla')
   const [tareaParaProgreso, setTareaParaProgreso] = useState<TareaAsignada | null>(null)
   const [actualizandoEstado, setActualizandoEstado] = useState<string | null>(null)
@@ -124,7 +125,15 @@ export function TareasAsignadasDashboard({
         pausada: 'Pausada'
       }[nuevoEstado] || nuevoEstado
 
-      toast({ title: 'Estado actualizado', description: estadoTexto })
+      // Desde la tabla el avance se asienta con fecha de hoy, porque no hay dónde
+      // decir otra cosa. Se avisa: si el trabajo se terminó otro día, hay que
+      // ponerlo en el modal, que es lo que decide la semana en la curva S.
+      toast({
+        title: 'Estado actualizado',
+        description: nuevoEstado === 'completada'
+          ? `Completada al 100% con fecha de hoy (${format(new Date(), 'dd/MM', { locale: es })}). Si terminó otro día, cámbialo en 👁.`
+          : estadoTexto,
+      })
       // Solo se repinta la fila: la tabla no se vacía ni pierde el scroll mientras
       // se van llenando varias tareas seguidas.
       if (onTareaActualizada) {
@@ -167,8 +176,22 @@ export function TareasAsignadasDashboard({
   const esPorVencer = (t: TareaAsignada) => esAbierta(t) && t.diasRestantes >= 0 && t.diasRestantes <= 7
   const esVencida = (t: TareaAsignada) => esAbierta(t) && t.diasRestantes < 0
 
-  const tareasAmbito = tareas
-    .filter(t => filtroProyecto === 'todos' || t.proyectoId === filtroProyecto)
+  const tareasDeProyecto = tareas.filter(t => filtroProyecto === 'todos' || t.proyectoId === filtroProyecto)
+
+  // Los EDT que se ofrecen son los del proyecto que tengas puesto. Si cambias de
+  // proyecto, el EDT elegido deja de existir: se cae solo a "todos" en vez de dejar
+  // la tabla vacía sin explicar por qué.
+  const edtsUnicos = Array.from(
+    new Map(
+      tareasDeProyecto
+        .filter(t => !!t.proyectoEdtId)
+        .map(t => [t.proyectoEdtId as string, { id: t.proyectoEdtId as string, nombre: t.edtNombre }]),
+    ).values(),
+  ).sort((a, b) => a.nombre.localeCompare(b.nombre))
+  const edtVigente = edtsUnicos.some(e => e.id === filtroEdt) ? filtroEdt : 'todos'
+
+  const tareasAmbito = tareasDeProyecto
+    .filter(t => edtVigente === 'todos' || t.proyectoEdtId === edtVigente)
     .filter(t => filtroPrioridad === 'todas' || t.prioridad === filtroPrioridad)
 
   const conteos = {
@@ -289,6 +312,21 @@ export function TareasAsignadasDashboard({
             ))}
           </SelectContent>
         </Select>
+
+        {/* Filtro EDT */}
+        {edtsUnicos.length > 1 && (
+          <Select value={edtVigente} onValueChange={setFiltroEdt}>
+            <SelectTrigger className="h-7 w-[170px] text-xs">
+              <SelectValue placeholder="EDT" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="todos">Todos los EDT</SelectItem>
+              {edtsUnicos.map(e => (
+                <SelectItem key={e.id} value={e.id}>{e.nombre}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
 
         {/* Filtro prioridad */}
         <Select value={filtroPrioridad} onValueChange={setFiltroPrioridad}>
