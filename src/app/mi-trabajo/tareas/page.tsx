@@ -48,10 +48,15 @@ export default function MisTareasPage() {
   const { data: session, status } = useSession()
   const { toast } = useToast()
 
-  // Cargar tareas asignadas al usuario
-  const cargarTareas = async () => {
+  // Cargar tareas asignadas al usuario.
+  //
+  // `silencioso` no toca el estado de carga: marcar una tarea como completada
+  // disparaba la recarga normal, la tabla entera se cambiaba por el esqueleto y
+  // se perdían el filtro y la posición. Llenando varias tareas seguidas eso
+  // significa volver a buscar dónde estabas cada vez.
+  const cargarTareas = async ({ silencioso = false }: { silencioso?: boolean } = {}) => {
     try {
-      setLoading(true)
+      if (!silencioso) setLoading(true)
       const response = await fetch('/api/tareas/mis-asignadas')
 
       if (!response.ok) {
@@ -76,14 +81,28 @@ export default function MisTareasPage() {
       }
     } catch (error) {
       console.error('Error cargando tareas:', error)
-      toast({
-        title: 'Error',
-        description: 'No se pudieron cargar las tareas asignadas',
-        variant: 'destructive'
-      })
+      if (!silencioso) {
+        toast({
+          title: 'Error',
+          description: 'No se pudieron cargar las tareas asignadas',
+          variant: 'destructive'
+        })
+      }
     } finally {
-      setLoading(false)
+      if (!silencioso) setLoading(false)
     }
+  }
+
+  /**
+   * Cambia una sola fila y deja el resto de la pantalla donde estaba.
+   *
+   * Primero se pinta el cambio en local —así se ve al instante— y después se
+   * resincroniza en silencio, porque las métricas de arriba las calcula el
+   * servidor y acá no se van a reproducir.
+   */
+  const actualizarTareaLocal = (tareaId: string, cambios: Partial<TareaAsignada>) => {
+    setTareas(prev => prev.map(t => (t.id === tareaId ? { ...t, ...cambios } : t)))
+    cargarTareas({ silencioso: true })
   }
 
   // Cargar tareas cuando hay sesion
@@ -126,7 +145,7 @@ export default function MisTareasPage() {
           title: 'Tarea completada',
           description: 'La tarea ha sido marcada como completada'
         })
-        cargarTareas() // Recargar lista
+        actualizarTareaLocal(tareaId, { estado: 'completada', progreso: 100 })
       }
     } catch (error) {
       toast({
@@ -283,7 +302,8 @@ export default function MisTareasPage() {
         metricas={metricas}
         loading={loading}
         onMarcarCompletada={marcarCompletada}
-        onRecargar={cargarTareas}
+        onRecargar={() => cargarTareas()}
+        onTareaActualizada={actualizarTareaLocal}
       />
     </div>
   )

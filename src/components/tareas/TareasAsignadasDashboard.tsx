@@ -91,6 +91,12 @@ interface TareasAsignadasDashboardProps {
   loading?: boolean
   onMarcarCompletada?: (tareaId: string, tipo: string) => void
   onRecargar?: () => void
+  /**
+   * Cambia una fila sin recargar la pantalla. Se usa para todo lo que se edita
+   * desde la tabla: recargar entero deja la tabla en esqueleto y hay que volver
+   * a encontrar dónde estabas, que es lo que molesta al llenar varias seguidas.
+   */
+  onTareaActualizada?: (tareaId: string, cambios: Partial<TareaAsignada>) => void
 }
 
 export function TareasAsignadasDashboard({
@@ -98,7 +104,8 @@ export function TareasAsignadasDashboard({
   metricas = null,
   loading = false,
   onMarcarCompletada,
-  onRecargar
+  onRecargar,
+  onTareaActualizada
 }: TareasAsignadasDashboardProps) {
   const { data: session } = useSession()
   const userId = session?.user?.id ?? ''
@@ -151,7 +158,8 @@ export function TareasAsignadasDashboard({
 
       toast({ title: 'Progreso actualizado', description: `${progreso}%` })
       setEditandoProgreso(null)
-      onRecargar?.()
+      if (onTareaActualizada) onTareaActualizada(tarea.id, { progreso })
+      else onRecargar?.()
     } catch {
       toast({ title: 'Error', description: 'No se pudo actualizar el progreso', variant: 'destructive' })
     } finally {
@@ -183,7 +191,17 @@ export function TareasAsignadasDashboard({
       }[nuevoEstado] || nuevoEstado
 
       toast({ title: 'Estado actualizado', description: estadoTexto })
-      onRecargar?.()
+      // Solo se repinta la fila: la tabla no se vacía ni pierde el scroll mientras
+      // se van llenando varias tareas seguidas.
+      if (onTareaActualizada) {
+        onTareaActualizada(tarea.id, {
+          estado: nuevoEstado,
+          // El servidor lleva a 100% al completar; aquí se refleja igual.
+          progreso: nuevoEstado === 'completada' ? 100 : tarea.progreso,
+        })
+      } else {
+        onRecargar?.()
+      }
     } catch {
       toast({ title: 'Error', description: 'No se pudo actualizar el estado', variant: 'destructive' })
     } finally {
@@ -842,7 +860,12 @@ export function TareasAsignadasDashboard({
         open={!!tareaParaProgreso}
         onClose={() => setTareaParaProgreso(null)}
         userId={userId}
-        onActualizado={() => { onRecargar?.(); setTareaParaProgreso(null) }}
+        onActualizado={() => {
+          // Sin parche: solo dispara la resincronización silenciosa, sin vaciar la tabla.
+          if (onTareaActualizada && tareaParaProgreso) onTareaActualizada(tareaParaProgreso.id, {})
+          else onRecargar?.()
+          setTareaParaProgreso(null)
+        }}
       />
     </div>
   )

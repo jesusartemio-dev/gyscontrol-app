@@ -286,13 +286,19 @@ export function RegistroHorasWizard({
           return
         }
 
-        // 2. Buscar datos de la tarea (opcionalmente enriquecer con nombre/horas)
+        // 2. Buscar datos de la tarea: nombre, horas, avance y de quién es.
+        // La ruta responde { success, data: { tareas, metricas } }. Leer
+        // `misData.tareas` devolvía siempre undefined, y con eso la cabecera
+        // decía literalmente "Tarea: Tarea", el proyecto salía en blanco y el
+        // avance quedaba bloqueado por no saber quién era el responsable.
         let tareaFull: any = null
         try {
           const misResp = await fetch('/api/tareas/mis-asignadas')
           if (misResp.ok) {
             const misData = await misResp.json()
-            const list = Array.isArray(misData) ? misData : (misData?.tareas || [])
+            const list = Array.isArray(misData)
+              ? misData
+              : (misData?.data?.tareas || misData?.tareas || [])
             tareaFull = list.find((t: any) => t.id === preselectTareaId)
           }
         } catch { /* no-op: el stub alcanza */ }
@@ -300,10 +306,13 @@ export function RegistroHorasWizard({
         if (cancelado) return
 
         // 3. Construir estado y saltar al paso 5
+        const nombreProyecto: string = tareaFull?.proyectoNombre || ''
         const proyectoStub: Proyecto = {
           id: preselectProyectoId,
-          nombre: tareaFull?.proyectoNombre || '',
-          codigo: '',
+          nombre: nombreProyecto,
+          // La cabecera muestra el código; la ruta de tareas solo manda el
+          // nombre completo ("CJM50 - OVERHAUL DE..."), cuyo prefijo es el código.
+          codigo: nombreProyecto.split(' - ')[0] || '',
           estado: 'en_progreso',
           responsableNombre: ''
         }
@@ -311,6 +320,9 @@ export function RegistroHorasWizard({
           id: preselectTareaId,
           nombre: tareaFull?.nombre || 'Tarea',
           tipo: 'tarea',
+          // Sin esto el wizard no sabe de quién es la tarea y le dice al propio
+          // responsable que solo el responsable puede mover el avance.
+          responsableId: tareaFull?.responsableId ?? null,
           responsableNombre: tareaFull?.responsableNombre || '',
           horasPlan: Number(tareaFull?.horasPlan || 0),
           horasReales: Number(tareaFull?.horasReales || 0),
@@ -335,7 +347,6 @@ export function RegistroHorasWizard({
     }
     init()
     return () => { cancelado = true }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, preselectTareaId, preselectProyectoId, preselectEdtId])
 
   const cargarProyectos = async () => {
@@ -1651,8 +1662,21 @@ export function RegistroHorasWizard({
 
   const content = (
     <div className="space-y-4">
-      {/* Header compacto con progreso */}
-      {(() => {
+      {/* Header compacto con progreso.
+          Cuando se llega con la tarea ya elegida —desde «Mis tareas»— no hubo
+          pasos 1 a 4: anunciar "Paso 5/5" hacía pensar que se habían saltado
+          cuatro pantallas. Ahí se dice qué tarea es y se calla el contador. */}
+      {preselectTareaId && preselectProyectoId && preselectEdtId ? (
+        <div className="rounded-lg border bg-blue-50/60 px-3 py-2">
+          <p className="text-xs text-blue-700">Registrando horas en</p>
+          <p className="text-sm font-semibold text-blue-900">
+            {elementoSeleccionado?.nombre || 'Cargando...'}
+          </p>
+          {proyectoSeleccionado?.nombre && (
+            <p className="text-[11px] text-blue-700/80">{proyectoSeleccionado.nombre}</p>
+          )}
+        </div>
+      ) : (() => {
         // Para internos: 2 pasos (1→5) si 1 tarea, 3 pasos (1→4→5) si múltiples tareas
         const internoMultiple = esInterno && tareasDirectas.length > 1
         const totalEfectivo = esInterno ? (internoMultiple ? 3 : 2) : pasos.length
