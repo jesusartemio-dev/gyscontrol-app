@@ -868,6 +868,10 @@ export function RegistroHorasWizard({
           const patchBody: Record<string, unknown> = {
             tareaId: elementoSeleccionado.id,
             tipo: 'proyecto_tarea',
+            // El avance pertenece al mismo día que las horas que se acaban de registrar,
+            // no al día en que se teclea: si el jueves cargas lo del martes, el avance
+            // tiene que entrar en la semana del martes en la curva S.
+            fechaAvance: fecha,
           }
           if (estadoSiCompleta) {
             patchBody.estado = estadoSiCompleta
