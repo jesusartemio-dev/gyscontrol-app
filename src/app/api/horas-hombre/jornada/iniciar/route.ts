@@ -116,9 +116,9 @@ export async function POST(request: NextRequest) {
     const [year, month, day] = fechaTrabajo.split('-').map(Number)
     const fechaLocal = new Date(year, month - 1, day, 12, 0, 0, 0)
 
-    // Crear la jornada con estado 'iniciado' + sus dos cuadernos (seguridad y avance).
-    // Los cuadernos nacen con la jornada, igual que al iniciar la asistencia: si no,
-    // el día queda sin cuaderno y nadie se entera hasta que lo busca en la lista de
+    // Crear la jornada con estado 'iniciado' + sus dos evidencias (seguridad y avance).
+    // Nacen con la jornada, igual que al iniciar la asistencia: si no,
+    // el día queda sin evidencia y nadie se entera hasta que lo busca en la lista de
     // evidencias. Son idempotentes por el @unique de registroHorasCampoId.
     const jornadaCreada = await prisma.$transaction(async (tx) => {
       const rhc = await tx.registroHorasCampo.create({

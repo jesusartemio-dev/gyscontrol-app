@@ -178,7 +178,7 @@ export async function POST(request: NextRequest) {
         }
       })
 
-      // Los dos cuadernos (seguridad y avance) nacen con la jornada, igual que al
+      // Las dos evidencias (seguridad y avance) nacen con la jornada, igual que al
       // iniciar la asistencia. Esta ruta registra días en diferido y no los creaba:
       // esas jornadas aparecían como "sin evidencia" sin que nadie supiera por qué.
       await tx.evidenciaSeguridad.create({

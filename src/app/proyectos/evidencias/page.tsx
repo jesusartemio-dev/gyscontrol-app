@@ -93,7 +93,7 @@ interface EvidenciaEmbebida {
 }
 
 // Una entrada por jornada del rango: con evidencia (igual que antes) o sin
-// ella todavía ("posible evidencia" — jornada real sin cuaderno abierto).
+// ella todavía ("posible evidencia" — jornada real sin evidencia creada).
 interface JornadaConEvidencia {
   jornada: JornadaResumen
   evidencia: EvidenciaEmbebida | null
@@ -552,10 +552,10 @@ function EvidenciasAvanceListaContenido() {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       {/* La evidencia no nace con la jornada: se crea el día que alguien
-                          abre el cuaderno. Si nadie lo abrió, no hay nada que listar, y
+                          crea la evidencia. Si nadie la creó, no hay nada que listar, y
                           eso es lo que dice esta fila. */}
                       <span className="text-sm font-medium text-gray-600">
-                        Hubo jornada, pero nadie abrió el cuaderno
+                        Hubo jornada, pero nadie creó la evidencia
                       </span>
                       <span
                         className="text-[10px] font-mono text-muted-foreground bg-gray-200 px-1.5 py-0.5 rounded shrink-0"
@@ -610,7 +610,7 @@ function EvidenciasAvanceListaContenido() {
                 <div className="px-3 py-2">
                   <div className="flex items-center gap-2">
                     <HardHat className="h-4 w-4 text-orange-600 shrink-0" />
-                    {/* El título abre el cuaderno. Dice QUÉ se hizo ese día: el nombre
+                    {/* El título abre la evidencia. Dice QUÉ se hizo ese día: el nombre
                         del proyecto se repetía idéntico en todas las fichas y no dejaba
                         distinguir una jornada de otra sin desplegarlas una por una. */}
                     <Link
@@ -619,9 +619,9 @@ function EvidenciasAvanceListaContenido() {
                         'min-w-0 flex-1 text-sm leading-tight truncate hover:text-orange-700 hover:underline',
                         ev.descripciones.length > 0 ? 'font-semibold' : 'font-medium text-amber-700',
                       )}
-                      title={ev.descripciones.join(' · ') || 'Cuaderno abierto sin registros'}
+                      title={ev.descripciones.join(' · ') || 'Evidencia abierta sin registros'}
                     >
-                      {ev.descripciones[0] ?? 'Cuaderno abierto, sin registros'}
+                      {ev.descripciones[0] ?? 'Evidencia abierta, sin registros'}
                     </Link>
                     {ev.registrosCount > 1 && (
                       <span className="text-[10px] text-muted-foreground shrink-0">
@@ -675,7 +675,7 @@ function EvidenciasAvanceListaContenido() {
                       <DropdownMenuContent align="end" className="text-xs">
                         <DropdownMenuItem asChild>
                           <Link href={`/proyectos/evidencias/${ev.id}`}>
-                            <ExternalLink className="h-3.5 w-3.5 mr-2" /> Abrir cuaderno
+                            <ExternalLink className="h-3.5 w-3.5 mr-2" /> Abrir evidencia
                           </Link>
                         </DropdownMenuItem>
                         {puedeCerrar && (
