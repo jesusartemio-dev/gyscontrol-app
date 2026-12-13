@@ -116,18 +116,30 @@ export async function POST(request: NextRequest) {
     const [year, month, day] = fechaTrabajo.split('-').map(Number)
     const fechaLocal = new Date(year, month - 1, day, 12, 0, 0, 0)
 
-    // Crear la jornada con estado 'iniciado'
-    const jornadaCreada = await prisma.registroHorasCampo.create({
-      data: {
-        proyectoId,
-        proyectoEdtId: proyectoEdtId || null,
-        supervisorId,
-        fechaTrabajo: fechaLocal,
-        objetivosDia: objetivosDia.trim(),
-        personalPlanificado: personalPlanificado,
-        ubicacion: ubicacion || null,
-        estado: 'iniciado'
-      }
+    // Crear la jornada con estado 'iniciado' + sus dos cuadernos (seguridad y avance).
+    // Los cuadernos nacen con la jornada, igual que al iniciar la asistencia: si no,
+    // el día queda sin cuaderno y nadie se entera hasta que lo busca en la lista de
+    // evidencias. Son idempotentes por el @unique de registroHorasCampoId.
+    const jornadaCreada = await prisma.$transaction(async (tx) => {
+      const rhc = await tx.registroHorasCampo.create({
+        data: {
+          proyectoId,
+          proyectoEdtId: proyectoEdtId || null,
+          supervisorId,
+          fechaTrabajo: fechaLocal,
+          objetivosDia: objetivosDia.trim(),
+          personalPlanificado: personalPlanificado,
+          ubicacion: ubicacion || null,
+          estado: 'iniciado'
+        }
+      })
+      await tx.evidenciaSeguridad.create({
+        data: { registroHorasCampoId: rhc.id, creadoPorId: supervisorId, estado: 'abierta' },
+      })
+      await tx.evidenciaAvance.create({
+        data: { registroHorasCampoId: rhc.id, creadoPorId: supervisorId },
+      })
+      return rhc
     })
 
     // Obtener la jornada con relaciones

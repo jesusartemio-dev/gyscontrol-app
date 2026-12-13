@@ -178,6 +178,16 @@ export async function POST(request: NextRequest) {
         }
       })
 
+      // Los dos cuadernos (seguridad y avance) nacen con la jornada, igual que al
+      // iniciar la asistencia. Esta ruta registra días en diferido y no los creaba:
+      // esas jornadas aparecían como "sin evidencia" sin que nadie supiera por qué.
+      await tx.evidenciaSeguridad.create({
+        data: { registroHorasCampoId: registro.id, creadoPorId: supervisorId, estado: 'abierta' },
+      })
+      await tx.evidenciaAvance.create({
+        data: { registroHorasCampoId: registro.id, creadoPorId: supervisorId },
+      })
+
       // Crear las tareas con sus miembros (dedupe por usuarioId dentro de cada tarea:
       // el índice único (registroCampoTareaId, usuarioId) haría fallar la creación
       // si el payload trajera al mismo usuario repetido en la misma tarea)
