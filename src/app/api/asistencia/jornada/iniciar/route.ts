@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { generarSecret } from '@/lib/utils/qrTotp'
+import { crearJornadaDeCampo } from '@/lib/services/jornadaCampo'
 
 export async function POST(req: Request) {
   const session = await getServerSession(authOptions)
@@ -62,31 +63,14 @@ export async function POST(req: Request) {
     // Si se pasa proyectoId y aún no tiene RegistroHorasCampo, crear uno
     if (proyectoId && !jornada.registroHorasCampoId) {
       const [rhc] = await prisma.$transaction(async (tx) => {
-        const rhc = await tx.registroHorasCampo.create({
-          data: {
-            proyectoId,
-            supervisorId: session.user.id,
-            fechaTrabajo: fecha,
-            estado: 'iniciado',
-            personalPlanificado: [],
-            updatedAt: new Date(),
-          },
-        })
-        // Evidencias automáticas (seguridad + avance técnico)
-        await tx.evidenciaSeguridad.create({
-          data: {
-            registroHorasCampoId: rhc.id,
-            creadoPorId: session.user.id,
-            estado: 'abierta',
-            updatedAt: new Date(),
-          },
-        })
-        await tx.evidenciaAvance.create({
-          data: {
-            registroHorasCampoId: rhc.id,
-            creadoPorId: session.user.id,
-          },
-        })
+        const rhc = await crearJornadaDeCampo(tx, {
+          proyectoId,
+          supervisorId: session.user.id,
+          fechaTrabajo: fecha,
+          estado: 'iniciado',
+          personalPlanificado: [],
+          asistenciaId: jornada.id,
+        }, session.user.id)
         return [rhc]
       })
       jornada = await prisma.jornadaAsistencia.update({
@@ -101,53 +85,43 @@ export async function POST(req: Request) {
     })
   }
 
-  // Crear nueva jornada, opcionalmente con RegistroHorasCampo
+  // Crear nueva asistencia, opcionalmente con su jornada de trabajo.
+  // La asistencia va primero para que la jornada nazca ya enlazada a ella: ese
+  // enlace es el que permite colgarle después un segundo proyecto del mismo día.
   const jornada = await prisma.$transaction(async (tx) => {
-    let registroHorasCampoId: string | undefined
-
-    if (proyectoId) {
-      const rhc = await tx.registroHorasCampo.create({
-        data: {
-          proyectoId,
-          supervisorId: responsableId,
-          creadoPorId: session.user.id,
-          fechaTrabajo: fecha,
-          estado: 'iniciado',
-          personalPlanificado: [],
-          updatedAt: new Date(),
-        },
-      })
-      registroHorasCampoId = rhc.id
-
-      // Crear evidencias automáticamente (seguridad + avance técnico)
-      await tx.evidenciaSeguridad.create({
-        data: {
-          registroHorasCampoId: rhc.id,
-          creadoPorId: session.user.id,
-          estado: 'abierta',
-          updatedAt: new Date(),
-        },
-      })
-      await tx.evidenciaAvance.create({
-        data: {
-          registroHorasCampoId: rhc.id,
-          creadoPorId: session.user.id,
-        },
-      })
-    }
-
-    return tx.jornadaAsistencia.create({
+    const asistencia = await tx.jornadaAsistencia.create({
       data: {
         supervisorId: session.user.id,
         ubicacionId: body.ubicacionId,
         proyectoId: proyectoId || null,
-        registroHorasCampoId: registroHorasCampoId || null,
         fecha,
         qrSecret: generarSecret(),
         latitudInicio: parseFloat(body.latitud),
         longitudInicio: parseFloat(body.longitud),
         activa: true,
       },
+    })
+
+    if (!proyectoId) {
+      return tx.jornadaAsistencia.findUniqueOrThrow({
+        where: { id: asistencia.id },
+        include: { proyecto: { select: { id: true, codigo: true, nombre: true } } },
+      })
+    }
+
+    const rhc = await crearJornadaDeCampo(tx, {
+      proyectoId,
+      supervisorId: responsableId,
+      creadoPorId: session.user.id,
+      fechaTrabajo: fecha,
+      estado: 'iniciado',
+      personalPlanificado: [],
+      asistenciaId: asistencia.id,
+    }, session.user.id)
+
+    return tx.jornadaAsistencia.update({
+      where: { id: asistencia.id },
+      data: { registroHorasCampoId: rhc.id },
       include: { proyecto: { select: { id: true, codigo: true, nombre: true } } },
     })
   })

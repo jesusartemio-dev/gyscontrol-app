@@ -108,6 +108,13 @@ export function CerrarJornadaModal({
   const [horasMiembros, setHorasMiembros] = useState<Record<string, number>>({})
   const [horasBase, setHorasBase] = useState<Record<string, string>>({})
 
+  /** Aviso de sobre-horas devuelto por el cierre (409), pendiente de confirmar. */
+  const [sobreHoras, setSobreHoras] = useState<{
+    detalle: string
+    horasPorDia: number
+    personas: Array<{ usuarioId: string; nombre: string; horasPrevias: number; horasNuevas: number; total: number }>
+  } | null>(null)
+
   // Tipos de bloqueo from DB
   const [tiposBloqueo, setTiposBloqueo] = useState<TipoBloqueo[]>([])
 
@@ -136,6 +143,12 @@ export function CerrarJornadaModal({
     return tareas.every(t => t.miembros.every(m => (horasMiembros[m.id] ?? 0) > 0))
   }, [tareas, horasMiembros])
 
+  // Si el supervisor corrige las horas, el aviso de sobre-horas deja de aplicar:
+  // el cierre vuelve a validarlas en el servidor.
+  useEffect(() => {
+    setSobreHoras(null)
+  }, [horasMiembros])
+
   // Cargar tipos de bloqueo
   useEffect(() => {
     if (open && tiposBloqueo.length === 0) {
@@ -153,6 +166,7 @@ export function CerrarJornadaModal({
     if (open) {
       setPaso(1)
       setAvanceDia('')
+      setSobreHoras(null)
       setBloqueos([])
       setNuevoBloqueo({ tipoBloqueoId: '', descripcion: '', impacto: '' })
       setPlanSiguiente('')
@@ -245,7 +259,7 @@ export function CerrarJornadaModal({
     }
   }
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (confirmarSobreHoras = false) => {
     if (!avanceDia.trim()) {
       toast({ variant: 'destructive', title: 'Error', description: 'El avance del día es requerido' })
       return
@@ -279,11 +293,20 @@ export function CerrarJornadaModal({
           horasMiembros: Object.entries(horasMiembros).map(([miembroId, horas]) => ({
             miembroId,
             horas
-          }))
+          })),
+          confirmarSobreHoras: confirmarSobreHoras || undefined
         })
       })
 
       const data = await response.json()
+
+      // 409: alguien ya tiene horas ese día en otra jornada y la suma pasa la
+      // jornada laboral. No es un error: hay que repartir las horas del día entre
+      // los proyectos, o confirmar que de verdad trabajaron más.
+      if (response.status === 409 && data.requiereConfirmacion) {
+        setSobreHoras({ detalle: data.detalle, horasPorDia: data.horasPorDia, personas: data.personas ?? [] })
+        return
+      }
 
       if (!response.ok) {
         throw new Error(data.error || 'Error cerrando jornada')
@@ -577,6 +600,34 @@ export function CerrarJornadaModal({
           {/* ===== PASO 3: Cierre ===== */}
           {paso === 3 && (
             <div className="space-y-4">
+              {sobreHoras && (
+                <div className="rounded-lg border border-amber-400 bg-amber-50 p-3 space-y-2">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-amber-800">
+                    <AlertTriangle className="h-4 w-4" />
+                    Horas repetidas en el mismo día
+                  </div>
+                  <p className="text-xs text-amber-800">{sobreHoras.detalle}</p>
+                  <ul className="space-y-1 text-xs text-amber-900">
+                    {sobreHoras.personas.map(p => (
+                      <li key={p.usuarioId} className="flex items-center justify-between gap-2">
+                        <span className="truncate font-medium">{p.nombre}</span>
+                        <span className="shrink-0">
+                          {p.horasPrevias > 0
+                            ? `${p.horasPrevias} h en otra jornada + ${p.horasNuevas} h aquí = `
+                            : `${p.horasNuevas} h aquí = `}
+                          <span className="font-bold">{p.total} h</span>
+                          <span className="text-amber-700"> (jornada: {sobreHoras.horasPorDia} h)</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="text-xs text-amber-800">
+                    Vuelve al paso de horas y reparte el día entre los proyectos, o pulsa{' '}
+                    <span className="font-semibold">Cerrar igual</span> si de verdad trabajaron esas horas.
+                  </p>
+                </div>
+              )}
+
               {/* Progreso de tareas */}
               {tareasConProgreso.length > 0 && (
                 <div className="space-y-2">
@@ -738,7 +789,7 @@ export function CerrarJornadaModal({
                   Atras
                 </Button>
                 <Button
-                  onClick={handleSubmit}
+                  onClick={() => handleSubmit(!!sobreHoras)}
                   disabled={submitting || !avanceDia.trim() || tareas.length === 0 || !todasHorasAsignadas}
                   size="sm"
                   className="bg-orange-600 hover:bg-orange-700"
@@ -747,6 +798,11 @@ export function CerrarJornadaModal({
                     <>
                       <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
                       Cerrando...
+                    </>
+                  ) : sobreHoras ? (
+                    <>
+                      <Send className="h-4 w-4 mr-1.5" />
+                      Cerrar igual
                     </>
                   ) : (
                     <>

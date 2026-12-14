@@ -1598,6 +1598,15 @@ model RegistroHorasCampo {
   aprobadoPorId   String?
   motivoRechazo   String?
 
+  /// Asistencia del día a la que pertenece esta jornada.
+  ///
+  /// Una persona marca UNA vez por sede y día (`JornadaAsistencia` es única por
+  /// supervisor+ubicación+fecha), pero esa misma cuadrilla puede tocar dos proyectos
+  /// el mismo día. Con el 1:1 anterior el segundo proyecto no cabía: su jornada se
+  /// cargaba a mano, sin asistencia y sin evidencias, y las horas se sumaban en vez
+  /// de repartirse (26-nov-2026: tres personas con 21.5 h en un día).
+  asistenciaId String?
+
   // Campos para Jornada de Campo
   objetivosDia        String? // Objetivos planificados al inicio del día
   personalPlanificado Json? // [{userId, nombre}] - Personal planificado
@@ -1618,11 +1627,13 @@ model RegistroHorasCampo {
   evidenciaSeguridad  EvidenciaSeguridad?
   evidenciaAvance     EvidenciaAvance?          @relation("JornadaEvidenciaAvance")
   jornadaAsistencia   JornadaAsistencia?        @relation("JornadaAsistenciaRegistro")
+  asistencia          JornadaAsistencia?        @relation("AsistenciaJornadasDelDia", fields: [asistenciaId], references: [id], onDelete: SetNull)
   hojasDeGastosOrigen HojaDeGastos[]            @relation("HojaDeGastosOrigenRegistroCampo")
 
   @@index([proyectoId, estado, fechaTrabajo])
   @@index([supervisorId, estado])
   @@index([estado, createdAt(sort: Desc)])
+  @@index([asistenciaId])
   @@map("registro_horas_campo")
 }
 
@@ -5460,6 +5471,9 @@ model JornadaAsistencia {
   ubicacion            Ubicacion           @relation(fields: [ubicacionId], references: [id])
   proyecto             Proyecto?           @relation(fields: [proyectoId], references: [id], onDelete: SetNull)
   registroHorasCampo   RegistroHorasCampo? @relation("JornadaAsistenciaRegistro", fields: [registroHorasCampoId], references: [id], onDelete: SetNull)
+  /// Todas las jornadas de trabajo del día cubiertas por esta asistencia — una por
+  /// proyecto. `registroHorasCampo` sigue siendo la principal (con la que se abrió).
+  jornadas             RegistroHorasCampo[] @relation("AsistenciaJornadasDelDia")
   asistencias          Asistencia[]
 
   @@unique([supervisorId, ubicacionId, fecha])

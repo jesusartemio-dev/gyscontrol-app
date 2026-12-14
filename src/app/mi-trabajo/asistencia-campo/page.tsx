@@ -15,7 +15,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { toast } from 'sonner'
-import { Loader2, MapPin, Play, StopCircle, Users, Wifi, LogIn, LogOut, CheckCircle2, AlertTriangle, Settings, Clock, Trash2 } from 'lucide-react'
+import { Loader2, MapPin, Play, StopCircle, Users, Wifi, LogIn, LogOut, CheckCircle2, AlertTriangle, Settings, Clock, Trash2, Plus, Briefcase } from 'lucide-react'
 import QRCode from 'qrcode'
 import { useGeolocation } from '@/lib/hooks/useGeolocation'
 import { formatearTardanza } from '@/lib/utils/formatTardanza'
@@ -118,6 +118,22 @@ export default function AsistenciaCampoPage() {
   const [dialogTransferir, setDialogTransferir] = useState(false)
   const [transferSel, setTransferSel] = useState('')
   const [transfiriendo, setTransfiriendo] = useState(false)
+
+  // Proyectos trabajados bajo esta asistencia. La cuadrilla marca una vez pero
+  // puede tocar dos proyectos el mismo día; cada uno tiene su propia jornada de
+  // trabajo (con sus horas y sus evidencias) colgando de la misma asistencia.
+  type ProyectoDia = {
+    id: string
+    estado: string
+    proyecto: ProyectoOption | null
+    supervisor: { id: string; name: string | null } | null
+    horas: number
+  }
+  const [proyectosDia, setProyectosDia] = useState<ProyectoDia[]>([])
+  const [dialogProyecto, setDialogProyecto] = useState(false)
+  const [proyectoExtraSel, setProyectoExtraSel] = useState('')
+  const [responsableExtraSel, setResponsableExtraSel] = useState('')
+  const [agregandoProyecto, setAgregandoProyecto] = useState(false)
 
   type HistorialItem = { id: string; fecha: string; activa: boolean; ubicacion: string; proyectoCodigo: string | null; marcajes: number }
   const [historial, setHistorial] = useState<HistorialItem[]>([])
@@ -232,6 +248,7 @@ export default function AsistenciaCampoPage() {
 
     cargarToken()
     cargarLive()
+    cargarProyectosDia(jornada.id)
     const tTok = setInterval(cargarToken, 10000)
     const tLive = setInterval(cargarLive, 5000)
     const tNow = setInterval(() => setNow(Date.now()), 1000)
@@ -331,6 +348,58 @@ export default function AsistenciaCampoPage() {
       setDialogHorario(false)
     } finally {
       setGuardandoHorario(false)
+    }
+  }
+
+  function cargarProyectosDia(asistenciaId: string) {
+    fetch(`/api/asistencia/jornada/${asistenciaId}/proyectos`)
+      .then(r => (r.ok ? r.json() : []))
+      .then(setProyectosDia)
+      .catch(() => {})
+  }
+
+  function abrirAgregarProyecto() {
+    if (!jornada) return
+    setProyectoExtraSel('')
+    setResponsableExtraSel('')
+    fetch('/api/asistencia/jornada/responsables')
+      .then(r => (r.ok ? r.json() : { equipo: [], otros: [] }))
+      .then((d: { equipo: UsuarioOpt[]; otros: UsuarioOpt[] }) => {
+        setEquipoUsuarios(d.equipo ?? [])
+        setOtrosUsuarios(d.otros ?? [])
+      })
+      .catch(() => {})
+    setDialogProyecto(true)
+  }
+
+  async function agregarProyectoDia() {
+    if (!jornada || !proyectoExtraSel) return
+    setAgregandoProyecto(true)
+    try {
+      const r = await fetch(`/api/asistencia/jornada/${jornada.id}/proyectos`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          proyectoId: proyectoExtraSel,
+          responsableId: responsableExtraSel || undefined,
+        }),
+      })
+      const data = await r.json()
+      if (!r.ok) {
+        toast.error(data.message || 'No se pudo agregar el proyecto')
+        return
+      }
+      toast.success(
+        data.yaExistia
+          ? `${data.proyecto?.codigo} ya estaba en esta asistencia`
+          : `${data.proyecto?.codigo} agregado: su jornada ya está en Mi Jornada`,
+      )
+      setDialogProyecto(false)
+      cargarProyectosDia(jornada.id)
+    } catch {
+      toast.error('No se pudo agregar el proyecto')
+    } finally {
+      setAgregandoProyecto(false)
     }
   }
 
@@ -644,10 +713,51 @@ export default function AsistenciaCampoPage() {
                   <Loader2 className="h-8 w-8 animate-spin" />
                 </div>
               )}
+              {/* Proyectos trabajados bajo esta asistencia. Si la cuadrilla toca
+                  dos proyectos el mismo día, cada uno tiene su jornada de trabajo
+                  colgando de esta misma asistencia: ya no hace falta crearla a
+                  mano, suelta y sin evidencias. */}
+              <div className="mt-4 w-full rounded-md border p-3">
+                <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
+                  <Briefcase className="h-3.5 w-3.5" />
+                  Proyectos de hoy ({proyectosDia.length})
+                </div>
+                {proyectosDia.length === 0 ? (
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Esta asistencia se abrió sin proyecto. Agrega uno para que la jornada
+                    de trabajo aparezca en Mi Jornada con sus evidencias.
+                  </p>
+                ) : (
+                  <ul className="mt-2 space-y-1.5">
+                    {proyectosDia.map(p => (
+                      <li key={p.id} className="flex items-center justify-between gap-2 text-xs">
+                        <span className="min-w-0">
+                          <span className="font-mono font-medium">{p.proyecto?.codigo || '—'}</span>
+                          {p.supervisor && (
+                            <span className="text-muted-foreground"> · {p.supervisor.name || 'sin responsable'}</span>
+                          )}
+                        </span>
+                        <span className="shrink-0 text-muted-foreground">
+                          {p.horas > 0 ? `${p.horas} HH` : 'sin horas'}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-3 w-full"
+                  onClick={abrirAgregarProyecto}
+                >
+                  <Plus className="mr-2 h-4 w-4" />
+                  Trabajar otro proyecto hoy
+                </Button>
+              </div>
               <Button
                 variant="outline"
                 size="sm"
-                className="mt-4 w-full"
+                className="mt-2 w-full"
                 onClick={abrirDialogHorario}
               >
                 <Settings className="mr-2 h-4 w-4" />
@@ -1027,6 +1137,80 @@ export default function AsistenciaCampoPage() {
             <Button onClick={transferirAsistencia} disabled={!transferSel || transfiriendo}>
               {transfiriendo && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Transferir
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={dialogProyecto} onOpenChange={setDialogProyecto}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Trabajar otro proyecto hoy</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <p className="text-xs text-muted-foreground">
+              La gente ya marcó: esta asistencia sirve para todos los proyectos del día.
+              Se crea una <span className="font-medium">jornada de trabajo</span> aparte para
+              este proyecto, con sus evidencias, colgando de la misma asistencia. Las horas de
+              cada persona se <span className="font-medium">reparten</span> entre los proyectos
+              del día, no se suman.
+            </p>
+            <div>
+              <label className="mb-2 block text-sm font-medium">Proyecto</label>
+              <Select value={proyectoExtraSel} onValueChange={setProyectoExtraSel}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Selecciona el otro proyecto" />
+                </SelectTrigger>
+                <SelectContent>
+                  {proyectos
+                    .filter(p => !proyectosDia.some(d => d.proyecto?.id === p.id))
+                    .map(p => (
+                      <SelectItem key={p.id} value={p.id}>
+                        <span className="font-mono">{p.codigo}</span> · {p.nombre}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div>
+              <label className="mb-2 block text-sm font-medium">
+                Responsable <span className="font-normal text-muted-foreground">(opcional)</span>
+              </label>
+              <Select value={responsableExtraSel || '__yo__'} onValueChange={v => setResponsableExtraSel(v === '__yo__' ? '' : v)}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__yo__">Yo</SelectItem>
+                  {equipoUsuarios.filter(u => u.id !== miId).length > 0 && (
+                    <SelectGroup>
+                      <SelectLabel>Equipo del proyecto</SelectLabel>
+                      {equipoUsuarios.filter(u => u.id !== miId).map(u => (
+                        <SelectItem key={u.id} value={u.id}>{u.name || u.email}</SelectItem>
+                      ))}
+                    </SelectGroup>
+                  )}
+                  <SelectGroup>
+                    <SelectLabel>Otros usuarios</SelectLabel>
+                    {otrosUsuarios.filter(u => u.id !== miId).map(u => (
+                      <SelectItem key={u.id} value={u.id}>{u.name || u.email}</SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+              <p className="mt-1.5 text-xs text-muted-foreground">
+                Quien la verá en <span className="font-medium">Mi Jornada</span> para cargar
+                horas, tareas y avance de este proyecto.
+              </p>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDialogProyecto(false)} disabled={agregandoProyecto}>
+              Cancelar
+            </Button>
+            <Button onClick={agregarProyectoDia} disabled={!proyectoExtraSel || agregandoProyecto}>
+              {agregandoProyecto && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Agregar proyecto
             </Button>
           </DialogFooter>
         </DialogContent>

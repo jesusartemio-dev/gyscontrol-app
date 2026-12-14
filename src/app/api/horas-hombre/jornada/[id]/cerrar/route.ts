@@ -12,6 +12,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { ProgresoService } from '@/lib/services/progresoService'
 import { registrarAvanceTarea } from '@/lib/services/avanceTarea'
+import { horasYaCargadasEnElDia, horasPorDiaVigente } from '@/lib/services/jornadaCampo'
 
 interface Bloqueo {
   tipoBloqueoId?: string
@@ -37,6 +38,8 @@ interface CerrarJornadaPayload {
   planSiguiente?: string
   progresoTareas?: ProgresoTarea[]
   horasMiembros?: HorasMiembro[]
+  /** El supervisor ya vio el aviso de sobre-horas y confirma que trabajaron eso. */
+  confirmarSobreHoras?: boolean
 }
 
 interface RouteContext {
@@ -57,7 +60,7 @@ export async function PUT(request: NextRequest, context: RouteContext) {
     const { id: jornadaId } = await context.params
     const body: CerrarJornadaPayload = await request.json()
 
-    const { avanceDia, bloqueos, planSiguiente, progresoTareas, horasMiembros } = body
+    const { avanceDia, bloqueos, planSiguiente, progresoTareas, horasMiembros, confirmarSobreHoras } = body
 
     // Verificar que la jornada existe
     let jornada = await prisma.registroHorasCampo.findUnique({
@@ -131,6 +134,61 @@ export async function PUT(request: NextRequest, context: RouteContext) {
             { status: 400 }
           )
         }
+      }
+    }
+
+    // Las horas del día se REPARTEN entre las tareas y entre los proyectos, no se
+    // suman. Sin este aviso cada tarea y cada jornada carga el día completo: hay
+    // 297 persona-día por encima de la jornada en el histórico (19 h es el patrón
+    // típico: dos tareas a 9.5 h), y el 26-nov-2026 tres personas con 21.5 h entre
+    // CJM50 y CJM51. Se avisa antes de escribir nada y el supervisor puede confirmar.
+    if (!confirmarSobreHoras) {
+      const horasPorMiembro = new Map(
+        (horasMiembros ?? []).map(h => [h.miembroId, h.horas]),
+      )
+      const horasEnEstaJornada = new Map<string, number>()
+      for (const t of jornada.tareas) {
+        for (const m of t.miembros) {
+          const horas = horasPorMiembro.get(m.id) ?? m.horas
+          horasEnEstaJornada.set(m.usuarioId, (horasEnEstaJornada.get(m.usuarioId) ?? 0) + horas)
+        }
+      }
+
+      const yaCargadas = await horasYaCargadasEnElDia(
+        jornada.fechaTrabajo,
+        [...horasEnEstaJornada.keys()],
+        jornadaId,
+      )
+      const horasDia = await horasPorDiaVigente()
+      const excedidos = [...horasEnEstaJornada.entries()]
+        .map(([usuarioId, estaJornada]) => ({
+          usuarioId,
+          estaJornada,
+          previas: yaCargadas.get(usuarioId) ?? 0,
+        }))
+        .filter(x => x.previas + x.estaJornada > horasDia)
+
+      if (excedidos.length > 0) {
+        const nombres = await prisma.user.findMany({
+          where: { id: { in: excedidos.map(e => e.usuarioId) } },
+          select: { id: true, name: true },
+        })
+        return NextResponse.json(
+          {
+            error: 'Hay personas que superan las horas del día',
+            detalle: 'Estas personas superan la jornada laboral ese día. Reparte las horas del día entre las tareas y los proyectos en vez de cargar el día completo en cada una, o confirma si de verdad trabajaron más.',
+            horasPorDia: horasDia,
+            personas: excedidos.map(e => ({
+              usuarioId: e.usuarioId,
+              nombre: nombres.find(n => n.id === e.usuarioId)?.name ?? 'Sin nombre',
+              horasPrevias: e.previas,
+              horasNuevas: e.estaJornada,
+              total: Math.round((e.previas + e.estaJornada) * 10) / 10,
+            })),
+            requiereConfirmacion: true,
+          },
+          { status: 409 },
+        )
       }
     }
 

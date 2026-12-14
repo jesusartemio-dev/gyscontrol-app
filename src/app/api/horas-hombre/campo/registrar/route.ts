@@ -11,6 +11,11 @@ import { prisma } from '@/lib/prisma'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import type { CrearRegistroCampoPayload, TareaCuadrilla } from '@/types/registroCampo'
+import {
+  crearJornadaDeCampo,
+  horasYaCargadasEnElDia,
+  horasPorDiaVigente,
+} from '@/lib/services/jornadaCampo'
 
 export async function POST(request: NextRequest) {
   try {
@@ -24,7 +29,8 @@ export async function POST(request: NextRequest) {
     }
 
     const supervisorId = session.user.id
-    const body: CrearRegistroCampoPayload = await request.json()
+    const body: CrearRegistroCampoPayload & { confirmarSobreHoras?: boolean } =
+      await request.json()
 
     // Validaciones básicas
     const { proyectoId, proyectoEdtId, fechaTrabajo, descripcion, ubicacion, tareas } = body
@@ -163,30 +169,65 @@ export async function POST(request: NextRequest) {
     const [year, month, day] = fechaTrabajo.split('-').map(Number)
     const fechaLocal = new Date(year, month - 1, day, 12, 0, 0, 0)
 
+    // Si esta persona ya tiene asistencia ese día, la jornada se cuelga de ella.
+    // Es el caso de dos proyectos en una misma sede y día: la gente marcó una vez.
+    const asistenciaDelDia = await prisma.jornadaAsistencia.findFirst({
+      where: { supervisorId, fecha: new Date(Date.UTC(year, month - 1, day)) },
+      select: { id: true },
+    })
+
+    // Las horas del día se REPARTEN entre los proyectos, no se suman. Antes nada lo
+    // controlaba: el 26-nov-2026 la jornada del segundo proyecto cargó 9.5 h a tres
+    // personas que ya tenían 12 h en el primero, y quedaron con 21.5 h en un día.
+    const horasPedidas = new Map<string, number>()
+    for (const t of tareas) {
+      for (const m of t.miembros) {
+        horasPedidas.set(m.usuarioId, (horasPedidas.get(m.usuarioId) ?? 0) + m.horas)
+      }
+    }
+    const yaCargadas = await horasYaCargadasEnElDia(fechaLocal, [...horasPedidas.keys()])
+    const horasDia = await horasPorDiaVigente()
+    const excedidos = [...horasPedidas.entries()]
+      .map(([usuarioId, pedidas]) => ({ usuarioId, pedidas, previas: yaCargadas.get(usuarioId) ?? 0 }))
+      .filter((x) => x.previas + x.pedidas > horasDia)
+
+    if (excedidos.length > 0 && !body.confirmarSobreHoras) {
+      const nombres = await prisma.user.findMany({
+        where: { id: { in: excedidos.map((e) => e.usuarioId) } },
+        select: { id: true, name: true },
+      })
+      const detalle = excedidos.map((e) => ({
+        usuarioId: e.usuarioId,
+        nombre: nombres.find((n) => n.id === e.usuarioId)?.name ?? 'Sin nombre',
+        horasPrevias: e.previas,
+        horasNuevas: e.pedidas,
+        total: Math.round((e.previas + e.pedidas) * 10) / 10,
+      }))
+      return NextResponse.json(
+        {
+          error: 'Hay personas que superan las horas del día',
+          detalle: `Estas personas superan la jornada laboral el ${fechaTrabajo}. Reparte las horas del día entre las tareas y los proyectos en vez de cargar el día completo en cada una, o confirma si de verdad trabajaron más.`,
+          horasPorDia: horasDia,
+          personas: detalle,
+          requiereConfirmacion: true,
+        },
+        { status: 409 },
+      )
+    }
+
     // Crear el registro de campo con sus tareas y miembros en una transacción
     const registroCampo = await prisma.$transaction(async (tx) => {
-      // Crear el registro principal
-      const registro = await tx.registroHorasCampo.create({
-        data: {
-          proyectoId,
-          proyectoEdtId: proyectoEdtId || null,
-          supervisorId,
-          fechaTrabajo: fechaLocal,
-          descripcion: descripcion || null,
-          ubicacion: ubicacion || null,
-          estado: 'pendiente'
-        }
-      })
-
-      // Las dos evidencias (seguridad y avance) nacen con la jornada, igual que al
-      // iniciar la asistencia. Esta ruta registra días en diferido y no los creaba:
-      // esas jornadas aparecían como "sin evidencia" sin que nadie supiera por qué.
-      await tx.evidenciaSeguridad.create({
-        data: { registroHorasCampoId: registro.id, creadoPorId: supervisorId, estado: 'abierta' },
-      })
-      await tx.evidenciaAvance.create({
-        data: { registroHorasCampoId: registro.id, creadoPorId: supervisorId },
-      })
+      // Crear el registro principal + sus dos evidencias (seguridad y avance)
+      const registro = await crearJornadaDeCampo(tx, {
+        proyectoId,
+        proyectoEdtId: proyectoEdtId || null,
+        supervisorId,
+        fechaTrabajo: fechaLocal,
+        descripcion: descripcion || null,
+        ubicacion: ubicacion || null,
+        estado: 'pendiente',
+        asistenciaId: asistenciaDelDia?.id ?? null,
+      }, supervisorId)
 
       // Crear las tareas con sus miembros (dedupe por usuarioId dentro de cada tarea:
       // el índice único (registroCampoTareaId, usuarioId) haría fallar la creación

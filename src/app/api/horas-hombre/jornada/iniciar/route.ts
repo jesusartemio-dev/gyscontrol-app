@@ -7,9 +7,11 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
+import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
+import { crearJornadaDeCampo } from '@/lib/services/jornadaCampo'
 
 interface PersonalPlanificado {
   userId: string
@@ -120,27 +122,30 @@ export async function POST(request: NextRequest) {
     // Nacen con la jornada, igual que al iniciar la asistencia: si no,
     // el día queda sin evidencia y nadie se entera hasta que lo busca en la lista de
     // evidencias. Son idempotentes por el @unique de registroHorasCampoId.
-    const jornadaCreada = await prisma.$transaction(async (tx) => {
-      const rhc = await tx.registroHorasCampo.create({
-        data: {
-          proyectoId,
-          proyectoEdtId: proyectoEdtId || null,
-          supervisorId,
-          fechaTrabajo: fechaLocal,
-          objetivosDia: objetivosDia.trim(),
-          personalPlanificado: personalPlanificado,
-          ubicacion: ubicacion || null,
-          estado: 'iniciado'
-        }
-      })
-      await tx.evidenciaSeguridad.create({
-        data: { registroHorasCampoId: rhc.id, creadoPorId: supervisorId, estado: 'abierta' },
-      })
-      await tx.evidenciaAvance.create({
-        data: { registroHorasCampoId: rhc.id, creadoPorId: supervisorId },
-      })
-      return rhc
+    // Si esta persona ya tiene una asistencia abierta ese día, la jornada se cuelga
+    // de ella: así el segundo proyecto del día deja de aparecer como trabajo sin
+    // asistencia cuando la gente sí marcó.
+    const asistenciaDelDia = await prisma.jornadaAsistencia.findFirst({
+      where: {
+        supervisorId,
+        fecha: new Date(Date.UTC(year, month - 1, day)),
+      },
+      select: { id: true },
     })
+
+    const jornadaCreada = await prisma.$transaction((tx) =>
+      crearJornadaDeCampo(tx, {
+        proyectoId,
+        proyectoEdtId: proyectoEdtId || null,
+        supervisorId,
+        fechaTrabajo: fechaLocal,
+        objetivosDia: objetivosDia.trim(),
+        personalPlanificado: personalPlanificado as unknown as Prisma.InputJsonValue,
+        ubicacion: ubicacion || null,
+        estado: 'iniciado',
+        asistenciaId: asistenciaDelDia?.id ?? null,
+      }, supervisorId),
+    )
 
     // Obtener la jornada con relaciones
     const jornada = await prisma.registroHorasCampo.findUnique({

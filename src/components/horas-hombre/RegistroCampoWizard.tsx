@@ -104,6 +104,13 @@ export function RegistroCampoWizard({
   const [loading, setLoading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
 
+  /** Aviso de sobre-horas devuelto por el registro (409), pendiente de confirmar. */
+  const [sobreHoras, setSobreHoras] = useState<{
+    detalle: string
+    horasPorDia: number
+    personas: Array<{ usuarioId: string; nombre: string; horasPrevias: number; horasNuevas: number; total: number }>
+  } | null>(null)
+
   // Datos de selección
   const [proyectos, setProyectos] = useState<Proyecto[]>([])
   const [edts, setEdts] = useState<EdtProyecto[]>([])
@@ -142,6 +149,12 @@ export function RegistroCampoWizard({
     horasBase: 8,
     horasPorMiembro: {}
   })
+
+  // Si se corrigen las horas, el aviso de sobre-horas deja de aplicar: el
+  // registro vuelve a validarlas en el servidor.
+  useEffect(() => {
+    setSobreHoras(null)
+  }, [tareas])
 
   // Reset al abrir
   useEffect(() => {
@@ -458,7 +471,7 @@ export function RegistroCampoWizard({
     return p?.user.name || p?.user.email || 'Usuario'
   }
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (confirmarSobreHoras = false) => {
     if (tareas.length === 0) {
       toast({
         title: 'Error',
@@ -486,7 +499,8 @@ export function RegistroCampoWizard({
             horas: m.horas,
             observaciones: m.observaciones || undefined
           }))
-        }))
+        })),
+        confirmarSobreHoras: confirmarSobreHoras || undefined
       }
 
       const response = await fetch('/api/horas-hombre/campo/registrar', {
@@ -496,6 +510,13 @@ export function RegistroCampoWizard({
       })
 
       const data = await response.json()
+
+      // 409: alguien ya tiene horas ese dia en otra jornada y la suma pasa la
+      // jornada laboral. Las horas del dia se reparten entre los proyectos.
+      if (response.status === 409 && data.requiereConfirmacion) {
+        setSobreHoras({ detalle: data.detalle, horasPorDia: data.horasPorDia, personas: data.personas ?? [] })
+        return
+      }
 
       if (!response.ok) {
         throw new Error(data.error || 'Error al registrar')
@@ -1118,6 +1139,34 @@ export function RegistroCampoWizard({
                 Paso 4: Confirmar Registro
               </h3>
 
+              {sobreHoras && (
+                <div className="rounded-lg border border-amber-400 bg-amber-50 p-3 space-y-2">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-amber-800">
+                    <AlertCircle className="h-4 w-4" />
+                    Horas repetidas en el mismo día
+                  </div>
+                  <p className="text-xs text-amber-800">{sobreHoras.detalle}</p>
+                  <ul className="space-y-1 text-xs text-amber-900">
+                    {sobreHoras.personas.map(p => (
+                      <li key={p.usuarioId} className="flex items-center justify-between gap-2">
+                        <span className="truncate font-medium">{p.nombre}</span>
+                        <span className="shrink-0">
+                          {p.horasPrevias > 0
+                            ? `${p.horasPrevias} h en otra jornada + ${p.horasNuevas} h aquí = `
+                            : `${p.horasNuevas} h aquí = `}
+                          <span className="font-bold">{p.total} h</span>
+                          <span className="text-amber-700"> (jornada: {sobreHoras.horasPorDia} h)</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="text-xs text-amber-800">
+                    Vuelve atrás y reparte las horas del día entre los proyectos, o pulsa{' '}
+                    <span className="font-semibold">Registrar igual</span> si de verdad trabajaron esas horas.
+                  </p>
+                </div>
+              )}
+
               <Card className="bg-green-50 border-green-200">
                 <CardContent className="p-4 space-y-4">
                   <div className="grid grid-cols-2 gap-4 text-sm">
@@ -1199,7 +1248,7 @@ export function RegistroCampoWizard({
             </Button>
           ) : (
             <Button
-              onClick={handleSubmit}
+              onClick={() => handleSubmit(!!sobreHoras)}
               disabled={submitting}
               className="bg-green-600 hover:bg-green-700"
             >
@@ -1211,7 +1260,7 @@ export function RegistroCampoWizard({
               ) : (
                 <>
                   <CheckCircle className="h-4 w-4 mr-2" />
-                  Crear Registro
+                  {sobreHoras ? 'Registrar igual' : 'Crear Registro'}
                 </>
               )}
             </Button>
