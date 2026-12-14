@@ -14,6 +14,7 @@ import {
   Gauge,
   HardHat,
   Image as ImageIcon,
+  ImageOff,
   Loader2,
   Lock,
   LockOpen,
@@ -601,10 +602,23 @@ function EvidenciasAvanceListaContenido() {
             const autores = [...new Set(
               [jornada.supervisor.name, ev.creadoPor.name].filter(Boolean) as string[]
             )].join(' · ')
+            // Lo que falta tiene que verse de un vistazo, sin desplegar la ficha.
+            // Vacía: no hay nada que sustente el día. Sin fotos: se contó lo que se
+            // hizo pero no hay con qué probarlo. Antes las dos se veían igual que una
+            // ficha completa, porque el chip de fotos simplemente no se dibujaba.
+            const sinRegistros = ev.registrosCount === 0
+            const sinFotos = !sinRegistros && ev.fotosCount === 0
             return (
               <div
                 key={ev.id}
-                className="border border-gray-200 rounded-lg overflow-hidden shadow-sm bg-white"
+                className={cn(
+                  'border rounded-lg overflow-hidden shadow-sm border-l-4',
+                  sinRegistros
+                    ? 'border-gray-200 border-l-amber-500 bg-amber-50/60'
+                    : sinFotos
+                      ? 'border-gray-200 border-l-amber-300 bg-white'
+                      : 'border-gray-200 border-l-emerald-500 bg-white',
+                )}
               >
                 {/* ── Cabecera: dos líneas, acciones en el menú ── */}
                 <div className="px-3 py-2">
@@ -619,9 +633,12 @@ function EvidenciasAvanceListaContenido() {
                         'min-w-0 flex-1 text-sm leading-tight truncate hover:text-orange-700 hover:underline',
                         ev.descripciones.length > 0 ? 'font-semibold' : 'font-medium text-amber-700',
                       )}
-                      title={ev.descripciones.join(' · ') || 'Evidencia abierta sin registros'}
+                      title={
+                        ev.descripciones.join(' · ') ||
+                        'Nadie registró qué se hizo este día ni subió fotos'
+                      }
                     >
-                      {ev.descripciones[0] ?? 'Evidencia abierta, sin registros'}
+                      {ev.descripciones[0] ?? 'Día sin documentar — sin registros ni fotos'}
                     </Link>
                     {ev.registrosCount > 1 && (
                       <span className="text-[10px] text-muted-foreground shrink-0">
@@ -715,11 +732,15 @@ function EvidenciasAvanceListaContenido() {
                     )}
                     {/* El "0 reg." ya lo dice el título de la ficha; repetirlo era ruido. */}
                     {ev.registrosCount > 0 && <span>{ev.registrosCount} reg.</span>}
-                    {ev.fotosCount > 0 && (
+                    {ev.fotosCount > 0 ? (
                       <span className="flex items-center gap-1">
                         <ImageIcon className="h-3 w-3" /> {ev.fotosCount}
                       </span>
-                    )}
+                    ) : sinFotos ? (
+                      <span className="flex items-center gap-1 rounded border border-amber-300 bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                        <ImageOff className="h-3 w-3" /> Sin fotos
+                      </span>
+                    ) : null}
                     {(Object.entries(ev.tipoCount) as [TipoRegistroAvance, number][]).map(
                       ([tipo, count]) => (
                         <span
