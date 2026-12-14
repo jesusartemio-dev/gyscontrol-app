@@ -10,6 +10,7 @@ import {
   ArrowRight,
   BarChart3,
   ChevronRight,
+  ClipboardCheck,
   Clock,
   DollarSign,
   Home,
@@ -83,6 +84,14 @@ const reportes = [
     href: '/gestion/reportes/puntualidad-registro',
     color: 'bg-sky-100 text-sky-600',
     roles: ['admin', 'gerente', 'gestor', 'coordinador'],
+  },
+  {
+    titulo: 'Cobertura de evidencias',
+    descripcion: 'Qué tan respaldado está el trabajo de campo: jornadas con asistencia, evidencias vacías, días de obra sin documentar y fotos por proyecto.',
+    icono: ClipboardCheck,
+    href: '/gestion/reportes/cobertura-evidencias',
+    color: 'bg-violet-100 text-violet-600',
+    roles: ['admin', 'gerente', 'gestor', 'coordinador', 'proyectos'],
   },
   {
     titulo: 'Aging de CxC',
