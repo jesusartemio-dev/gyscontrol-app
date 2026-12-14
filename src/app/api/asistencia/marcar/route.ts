@@ -17,6 +17,16 @@ import type { MetodoMarcaje, TipoMarcaje } from '@prisma/client'
 
 interface MarcarBody {
   qrPayload?: string
+  /**
+   * Marcaje dirigido a una asistencia de campo concreta, sin QR, validando el GPS
+   * contra la sede de esa asistencia.
+   *
+   * Hace falta elegirla porque dos supervisores pueden tener asistencia abierta en
+   * la misma sede el mismo día (el único es supervisor+sede+fecha): el servidor no
+   * puede adivinar a cuál pertenece un marcaje por GPS. El QR sigue siendo la
+   * evidencia fuerte — esto queda como `gps_directo`, no como `qr_supervisor`.
+   */
+  jornadaAsistenciaId?: string
   tipo: TipoMarcaje
   latitud?: number
   longitud?: number
@@ -135,6 +145,48 @@ export async function POST(req: Request) {
       metodoMarcaje = 'qr_supervisor'
       if (modoRemoto.esRemoto) qrOverrideRemoto = true
     }
+  }
+
+  // Marcaje por GPS dirigido a una asistencia concreta (botón "Marcar aquí sin QR").
+  // Es la salida para cuando la cámara falla o el QR no llega, sin aflojar el control:
+  // el GPS tiene que ponerte DENTRO del radio de esa sede. Si no, se rechaza y la
+  // persona pide el QR, que no depende del GPS.
+  if (!ubicacionId && body.jornadaAsistenciaId) {
+    const jornada = await prisma.jornadaAsistencia.findUnique({
+      where: { id: body.jornadaAsistenciaId },
+      include: { ubicacion: true },
+    })
+    if (!jornada || !jornada.activa) {
+      return NextResponse.json({ message: 'Esa asistencia ya no está activa' }, { status: 400 })
+    }
+    if (body.latitud == null || body.longitud == null) {
+      return NextResponse.json(
+        { message: 'Sin GPS no se puede marcar así. Pide el QR a tu supervisor.' },
+        { status: 400 },
+      )
+    }
+    const distancia = haversineMetros(
+      body.latitud, body.longitud,
+      jornada.ubicacion.latitud, jornada.ubicacion.longitud,
+    )
+    if (distancia > jornada.ubicacion.radioMetros) {
+      return NextResponse.json(
+        {
+          message: `Estás a ${Math.round(distancia)} m de ${jornada.ubicacion.nombre}, fuera de la zona. Pide el QR a tu supervisor.`,
+        },
+        { status: 400 },
+      )
+    }
+    ubicacionId = jornada.ubicacionId
+    jornadaAsistenciaId = jornada.id
+    jornadaOverride = {
+      horaIngresoOverride: jornada.horaIngresoOverride,
+      horaSalidaOverride: jornada.horaSalidaOverride,
+    }
+    metodoMarcaje = 'gps_directo'
+    // Estar físicamente en la sede manda sobre la modalidad declarada, igual que
+    // en la auto-asignación por GPS de más abajo.
+    if (modoRemoto.esRemoto) qrOverrideRemoto = true
   }
 
   // Si escaneó QR y originalmente era remoto, anular el modo remoto para

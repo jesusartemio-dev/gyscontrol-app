@@ -21,7 +21,14 @@ export async function GET() {
       iniciadaEn: true,
       horaIngresoOverride: true,
       horaSalidaOverride: true,
-      ubicacion: { select: { id: true, nombre: true, horaIngreso: true, horaSalida: true } },
+      // lat/lon/radio para que el celular sepa si mostrar el botón de marcar sin
+      // QR: solo aparece estando dentro de la zona. El servidor lo revalida.
+      ubicacion: {
+        select: {
+          id: true, nombre: true, horaIngreso: true, horaSalida: true,
+          latitud: true, longitud: true, radioMetros: true,
+        },
+      },
       proyecto: { select: { codigo: true, nombre: true } },
       supervisor: { select: { name: true } },
       // Todos los proyectos del día bajo esta asistencia, no solo aquel con el

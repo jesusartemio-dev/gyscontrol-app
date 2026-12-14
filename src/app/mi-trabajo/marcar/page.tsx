@@ -37,6 +37,7 @@ const MapaSedesCercanas = dynamic(
 )
 import { getDeviceInfo } from '@/lib/utils/deviceFingerprint'
 import { useGeolocation } from '@/lib/hooks/useGeolocation'
+import { haversineMetros } from '@/lib/utils/geofence'
 import { useQrScanner } from '@/lib/hooks/useQrScanner'
 import {
   Dialog,
@@ -68,7 +69,15 @@ interface JornadaCampo {
   iniciadaEn: string
   horaIngresoOverride: string | null
   horaSalidaOverride: string | null
-  ubicacion: { id: string; nombre: string; horaIngreso: string | null; horaSalida: string | null }
+  ubicacion: {
+    id: string
+    nombre: string
+    horaIngreso: string | null
+    horaSalida: string | null
+    latitud: number
+    longitud: number
+    radioMetros: number
+  }
   proyecto: { codigo: string; nombre: string } | null
   /** Todos los proyectos del día bajo esta asistencia, no solo el principal. */
   proyectos: Array<{ codigo: string; nombre: string }>
@@ -208,6 +217,7 @@ export default function MarcarPage() {
     tipo: TipoBotón,
     qrPayload?: string,
     visitaExterna?: { lugar: string },
+    jornadaAsistenciaId?: string,
   ) {
     if (!deviceRef.current) deviceRef.current = await getDeviceInfo()
     setLoading(true)
@@ -224,6 +234,7 @@ export default function MarcarPage() {
           precisionGps: geo.coords?.precision,
           device: deviceRef.current,
           visitaExterna,
+          jornadaAsistenciaId,
         }),
       })
       const json = await res.json()
@@ -411,6 +422,18 @@ export default function MarcarPage() {
             const fechaJornada = j.fecha ? new Date(j.fecha).toISOString().slice(0, 10) : null
             const hoyLima = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(new Date())
             const esDeOtroDia = !!fechaJornada && fechaJornada !== hoyLima
+            // Marcar sin QR solo si el GPS te pone DENTRO de la zona de esa sede.
+            // Hay que elegir la asistencia porque dos supervisores pueden tener una
+            // abierta aquí mismo hoy; el servidor no puede adivinar cuál es la tuya.
+            // Si el GPS no da, queda el QR, que no depende de él.
+            const distanciaASede = geo.coords
+              ? haversineMetros(
+                  geo.coords.latitud, geo.coords.longitud,
+                  j.ubicacion.latitud, j.ubicacion.longitud,
+                )
+              : null
+            const dentroDeZona = distanciaASede != null && distanciaASede <= j.ubicacion.radioMetros
+            const puedeMarcarAqui = dentroDeZona && !esDeOtroDia
             return (
               <div
                 key={j.id}
@@ -492,6 +515,36 @@ export default function MarcarPage() {
                         <ChevronDown className="h-3.5 w-3.5" />
                       )}
                     </button>
+
+                    {puedeMarcarAqui && (
+                      <div className="mt-2 border-t border-blue-200 pt-2">
+                        <p className="mb-1.5 text-[11px] text-blue-700">
+                          Estás dentro de la zona ({Math.round(distanciaASede!)} m). Puedes marcar
+                          en esta asistencia sin escanear el QR.
+                        </p>
+                        <div className="flex gap-2">
+                          <Button
+                            size="sm"
+                            className="h-8 flex-1 bg-emerald-600 text-xs hover:bg-emerald-700"
+                            disabled={loading}
+                            onClick={() => enviarMarcaje('ingreso', undefined, undefined, j.id)}
+                          >
+                            <LogIn className="mr-1 h-3.5 w-3.5" />
+                            Marcar ingreso aquí
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-8 flex-1 border-blue-300 bg-white text-xs text-blue-800 hover:bg-blue-100"
+                            disabled={loading}
+                            onClick={() => enviarMarcaje('salida', undefined, undefined, j.id)}
+                          >
+                            <LogOut className="mr-1 h-3.5 w-3.5" />
+                            Salida
+                          </Button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
 
