@@ -70,6 +70,8 @@ interface JornadaCampo {
   horaSalidaOverride: string | null
   ubicacion: { id: string; nombre: string; horaIngreso: string | null; horaSalida: string | null }
   proyecto: { codigo: string; nombre: string } | null
+  /** Todos los proyectos del día bajo esta asistencia, no solo el principal. */
+  proyectos: Array<{ codigo: string; nombre: string }>
   supervisor: { name: string | null }
 }
 
@@ -428,14 +430,15 @@ export default function MarcarPage() {
                           </span>
                         )}
                       </span>
-                      {j.proyecto && (
+                      {(j.proyectos?.length ? j.proyectos : j.proyecto ? [j.proyecto] : []).map(p => (
                         <span
+                          key={p.codigo}
                           className="rounded bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold text-white"
-                          title={j.proyecto.nombre}
+                          title={p.nombre}
                         >
-                          {j.proyecto.codigo}
+                          {p.codigo}
                         </span>
-                      )}
+                      ))}
                       {esDeOtroDia && (
                         <span
                           className="rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-white"
@@ -446,7 +449,15 @@ export default function MarcarPage() {
                       )}
                     </p>
                     <p className="mt-0.5">
-                      {j.proyecto ? `Proyecto: ${j.proyecto.nombre} — ` : ''}
+                      {(() => {
+                        // Marcar es UNA vez en la sede, cubra los proyectos que cubra:
+                        // sin decirlo, quien ve dos códigos cree que tiene que marcar dos veces.
+                        const lista = j.proyectos?.length ? j.proyectos : j.proyecto ? [j.proyecto] : []
+                        if (lista.length > 1) {
+                          return `Proyectos de hoy: ${lista.map(p => p.nombre).join(' y ')} — Marcas una sola vez, cubre los dos — `
+                        }
+                        return lista.length === 1 ? `Proyecto: ${lista[0].nombre} — ` : ''
+                      })()}
                       {j.supervisor.name
                         ? `Supervisor: ${j.supervisor.name} — `
                         : ''}

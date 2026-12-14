@@ -831,6 +831,12 @@ export default function AsistenciaCampoPage() {
               {asistencias.length === 0 ? (
                 <p className="py-8 text-center text-sm text-muted-foreground">
                   Aún nadie ha marcado. Comparte el QR con tu equipo.
+                  {/* Abrir la asistencia no marca a quien la abre: el supervisor
+                      puede activar el QR desde la oficina sin estar en obra. */}
+                  <span className="mt-2 block text-xs">
+                    Tú tampoco: abrir la asistencia no te marca, usa{' '}
+                    <span className="font-medium">Marcar ingreso</span> aquí arriba.
+                  </span>
                 </p>
               ) : (
                 <ul className="space-y-2">

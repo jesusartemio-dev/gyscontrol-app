@@ -24,8 +24,26 @@ export async function GET() {
       ubicacion: { select: { id: true, nombre: true, horaIngreso: true, horaSalida: true } },
       proyecto: { select: { codigo: true, nombre: true } },
       supervisor: { select: { name: true } },
+      // Todos los proyectos del día bajo esta asistencia, no solo aquel con el
+      // que se abrió: quien va a marcar tiene que ver que la cuadrilla toca dos.
+      jornadas: {
+        select: { proyecto: { select: { codigo: true, nombre: true } } },
+        orderBy: { createdAt: 'asc' },
+      },
     },
   })
 
-  return NextResponse.json(jornadas)
+  return NextResponse.json(
+    jornadas.map(({ jornadas: delDia, ...j }) => ({
+      ...j,
+      proyectos: [
+        ...new Map(
+          delDia
+            .map((d) => d.proyecto)
+            .filter((p): p is { codigo: string; nombre: string } => !!p)
+            .map((p) => [p.codigo, p]),
+        ).values(),
+      ],
+    })),
+  )
 }
