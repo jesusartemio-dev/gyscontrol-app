@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import Link from 'next/link'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -32,6 +33,7 @@ interface ProyectoFila {
 
 interface Respuesta {
   meses: number
+  soloActivos: boolean
   desde: string | null
   hasta: string
   resumen: Omit<ProyectoFila, 'proyectoId' | 'codigo' | 'nombre' | 'estado'> & { proyectos: number }
@@ -59,22 +61,19 @@ function Conteo({ n, malo = false }: { n: number; malo?: boolean }) {
 }
 
 export default function CoberturaEvidenciasPage() {
-  const [data, setData] = useState<Respuesta | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
   const [meses, setMeses] = useState('6')
+  const [estado, setEstado] = useState('activos')
 
-  useEffect(() => {
-    setLoading(true); setError('')
-    fetch(`/api/gestion/cobertura-evidencias?meses=${meses}`)
-      .then(async (r) => {
-        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Error ${r.status}`)
-        return r.json()
-      })
-      .then((d: Respuesta) => setData(d))
-      .catch((e: Error) => setError(e.message || 'Error al cargar'))
-      .finally(() => setLoading(false))
-  }, [meses])
+  // El provider global cachea 10 min, así que ir y volver entre periodos o entre
+  // activos/todos no vuelve a pegarle a la base.
+  const { data, isPending: loading, error } = useQuery<Respuesta>({
+    queryKey: ['cobertura-evidencias', meses, estado],
+    queryFn: async () => {
+      const r = await fetch(`/api/gestion/cobertura-evidencias?meses=${meses}&estado=${estado}`)
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Error ${r.status}`)
+      return r.json()
+    },
+  })
 
   return (
     <div className="p-4 space-y-4">
@@ -96,15 +95,24 @@ export default function CoberturaEvidenciasPage() {
             que se hizo en obra quedó documentado.
           </p>
         </div>
-        <Select value={meses} onValueChange={setMeses}>
-          <SelectTrigger className="w-[180px] text-xs h-9"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="3" className="text-xs">Últimos 3 meses</SelectItem>
-            <SelectItem value="6" className="text-xs">Últimos 6 meses</SelectItem>
-            <SelectItem value="12" className="text-xs">Último año</SelectItem>
-            <SelectItem value="0" className="text-xs">Todo el histórico</SelectItem>
-          </SelectContent>
-        </Select>
+        <div className="flex gap-2">
+          <Select value={estado} onValueChange={setEstado}>
+            <SelectTrigger className="w-[170px] text-xs h-9"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="activos" className="text-xs">Solo proyectos activos</SelectItem>
+              <SelectItem value="todos" className="text-xs">Todos, con cerrados</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select value={meses} onValueChange={setMeses}>
+            <SelectTrigger className="w-[170px] text-xs h-9"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="3" className="text-xs">Últimos 3 meses</SelectItem>
+              <SelectItem value="6" className="text-xs">Últimos 6 meses</SelectItem>
+              <SelectItem value="12" className="text-xs">Último año</SelectItem>
+              <SelectItem value="0" className="text-xs">Todo el histórico</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
       {loading && (
@@ -116,7 +124,7 @@ export default function CoberturaEvidenciasPage() {
       {error && !loading && (
         <Card><CardContent className="p-8 text-center">
           <AlertTriangle className="h-8 w-8 text-red-400 mx-auto mb-2" />
-          <p className="text-sm text-red-600">{error}</p>
+          <p className="text-sm text-red-600">{error.message || 'Error al cargar'}</p>
         </CardContent></Card>
       )}
 
@@ -133,8 +141,8 @@ export default function CoberturaEvidenciasPage() {
                   {data.resumen.cobertura == null ? '—' : `${data.resumen.cobertura}%`}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {data.resumen.diasDocumentados} de {data.resumen.dias} días con obra tienen
-                  al menos un registro.
+                  {data.resumen.diasDocumentados} de {data.resumen.dias} días de obra con al menos
+                  un registro. Cada proyecto cuenta sus días por separado.
                 </p>
               </CardContent>
             </Card>
@@ -198,6 +206,7 @@ export default function CoberturaEvidenciasPage() {
                 {data.desde && (
                   <> Desde el <span className="font-mono">{data.desde}</span>.</>
                 )}
+                {!data.soloActivos && <> Incluye proyectos cerrados y cancelados.</>}
               </p>
             </CardHeader>
             <CardContent className="p-0">
@@ -258,7 +267,7 @@ export default function CoberturaEvidenciasPage() {
                     {data.proyectos.length === 0 && (
                       <TableRow>
                         <TableCell colSpan={11} className="py-10 text-center text-sm text-muted-foreground">
-                          No hay trabajo de campo registrado en este periodo.
+                          No hay trabajo de campo registrado con estos filtros.
                         </TableCell>
                       </TableRow>
                     )}

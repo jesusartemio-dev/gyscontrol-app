@@ -3,13 +3,17 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import type { Prisma } from '@prisma/client'
 
 const ROLES = ['admin', 'gerente', 'gestor', 'coordinador', 'proyectos']
 
 const MESES_POR_DEFECTO = 6
 
+/** Estados que NO cuentan como proyecto activo, igual que en /api/proyectos. */
+const ESTADOS_NO_ACTIVOS: Prisma.EnumProyectoEstadoFilter['notIn'] = ['cerrado', 'cancelado']
+
 /**
- * GET /api/gestion/cobertura-evidencias?meses=6
+ * GET /api/gestion/cobertura-evidencias?meses=6&estado=activos
  *
  * Qué tan respaldado está el trabajo de campo, proyecto por proyecto. No mide avance
  * ni horas: mide si lo que se hizo en obra quedó documentado.
@@ -20,7 +24,8 @@ const MESES_POR_DEFECTO = 6
  *  - Su evidencia tiene algo dentro (hay registros y fotos de lo que se hizo).
  *
  * Una evidencia vacía es lo peor de los tres: el día se cobró en horas y no hay con
- * qué sustentarlo. `meses=0` mira todo el histórico.
+ * qué sustentarlo. `meses=0` mira todo el histórico y `estado=todos` incluye los
+ * proyectos cerrados y cancelados, donde ya no hay nada que corregir.
  */
 export async function GET(req: NextRequest) {
   try {
@@ -34,13 +39,20 @@ export async function GET(req: NextRequest) {
       ? Math.trunc(pedidos)
       : MESES_POR_DEFECTO
 
+    // Por defecto solo los proyectos donde todavía se puede hacer algo.
+    const soloActivos = req.nextUrl.searchParams.get('estado') !== 'todos'
+
     const hoy = new Date()
     const desde = nMeses === 0
       ? undefined
       : new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth() - nMeses + 1, 1))
 
+    const where: Prisma.RegistroHorasCampoWhereInput = {}
+    if (desde) where.fechaTrabajo = { gte: desde }
+    if (soloActivos) where.proyecto = { estado: { notIn: ESTADOS_NO_ACTIVOS } }
+
     const jornadas = await prisma.registroHorasCampo.findMany({
-      where: desde ? { fechaTrabajo: { gte: desde } } : {},
+      where,
       select: {
         id: true,
         fechaTrabajo: true,
@@ -153,6 +165,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       meses: nMeses,
+      soloActivos,
       desde: desde ? desde.toISOString().slice(0, 10) : null,
       hasta: new Date(hoy.getTime()).toISOString().slice(0, 10),
       resumen,
