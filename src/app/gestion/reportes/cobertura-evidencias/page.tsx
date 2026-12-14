@@ -8,8 +8,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Button } from '@/components/ui/button'
 import {
-  Home, ChevronRight, Loader2, AlertTriangle, Camera, FileWarning, ClipboardCheck, ShieldAlert, EyeOff,
+  Home, ChevronRight, Loader2, AlertTriangle, Camera, FileWarning, ClipboardCheck, ShieldAlert, EyeOff, Eye,
 } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 
 interface ProyectoFila {
   proyectoId: string
@@ -48,14 +49,33 @@ function colorCobertura(c: number | null): string {
   return 'text-red-600'
 }
 
-function fondoCobertura(c: number | null): string {
-  if (c == null) return ''
-  if (c >= 80) return 'bg-emerald-50'
-  if (c >= 50) return 'bg-amber-50'
-  return 'bg-red-50'
-}
 
 /** Celda de conteo: el 0 se ve como "nada que ver", no como un número más. */
+/** Una cifra del resumen, en una línea. Va dentro de la franja, no de una tarjeta:
+ *  cuatro tarjetas empujaban la tabla fuera de la pantalla. */
+function Cifra({
+  icono: Icono, etiqueta, valor, pie, color,
+}: {
+  icono: LucideIcon
+  etiqueta: string
+  valor: string | number
+  pie: string
+  color: string
+}) {
+  return (
+    <div className="flex items-center gap-2 px-3 py-2">
+      <Icono className={`h-4 w-4 shrink-0 ${color || 'text-muted-foreground'}`} />
+      <div className="min-w-0">
+        <div className="flex items-baseline gap-1.5">
+          <span className={`text-lg font-bold font-mono leading-none ${color}`}>{valor}</span>
+          <span className="text-[11px] text-muted-foreground truncate">{etiqueta}</span>
+        </div>
+        <p className="text-[10px] text-muted-foreground truncate">{pie}</p>
+      </div>
+    </div>
+  )
+}
+
 function Conteo({ n, malo = false }: { n: number; malo?: boolean }) {
   if (n === 0) return <span className="text-muted-foreground">—</span>
   return <span className={malo ? 'font-semibold text-red-600' : 'font-mono'}>{n}</span>
@@ -181,66 +201,40 @@ export default function CoberturaEvidenciasPage() {
 
       {data && !loading && (
         <>
-          {/* Tarjetas compactas: lo que se viene a mirar es la tabla. */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-            <Card className={fondoCobertura(resumen.cobertura)}>
-              <CardContent className="p-3">
-                <div className="flex items-center gap-1.5">
-                  <ClipboardCheck className={`h-3.5 w-3.5 ${colorCobertura(resumen.cobertura)}`} />
-                  <span className="text-[11px] text-muted-foreground">Días documentados</span>
-                </div>
-                <p className={`text-xl font-bold font-mono leading-tight ${colorCobertura(resumen.cobertura)}`}>
-                  {resumen.cobertura == null ? '—' : `${resumen.cobertura}%`}
-                </p>
-                <p className="text-[10px] text-muted-foreground">
-                  {resumen.diasDocumentados} de {resumen.dias} días de obra
-                </p>
-              </CardContent>
-            </Card>
-
-            <Card className={resumen.vacias > 0 ? 'bg-amber-50' : ''}>
-              <CardContent className="p-3">
-                <div className="flex items-center gap-1.5">
-                  <FileWarning className={`h-3.5 w-3.5 ${resumen.vacias > 0 ? 'text-amber-600' : 'text-muted-foreground'}`} />
-                  <span className="text-[11px] text-muted-foreground">Evidencias vacías</span>
-                </div>
-                <p className={`text-xl font-bold font-mono leading-tight ${resumen.vacias > 0 ? 'text-amber-700' : ''}`}>
-                  {resumen.vacias}
-                </p>
-                <p className="text-[10px] text-muted-foreground">
-                  de {resumen.evidencias} · nadie puso nada dentro
-                </p>
-              </CardContent>
-            </Card>
-
-            <Card className={resumen.sinEvidencia > 0 ? 'bg-red-50' : ''}>
-              <CardContent className="p-3">
-                <div className="flex items-center gap-1.5">
-                  <ShieldAlert className={`h-3.5 w-3.5 ${resumen.sinEvidencia > 0 ? 'text-red-600' : 'text-muted-foreground'}`} />
-                  <span className="text-[11px] text-muted-foreground">Jornadas sin evidencia</span>
-                </div>
-                <p className={`text-xl font-bold font-mono leading-tight ${resumen.sinEvidencia > 0 ? 'text-red-700' : ''}`}>
-                  {resumen.sinEvidencia}
-                </p>
-                <p className="text-[10px] text-muted-foreground">
-                  {resumen.sinSeguridad} sin la de seguridad
-                </p>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardContent className="p-3">
-                <div className="flex items-center gap-1.5">
-                  <Camera className="h-3.5 w-3.5 text-blue-500" />
-                  <span className="text-[11px] text-muted-foreground">Registros y fotos</span>
-                </div>
-                <p className="text-xl font-bold font-mono leading-tight">{resumen.registros}</p>
-                <p className="text-[10px] text-muted-foreground">
-                  {resumen.fotos} fotos · {resumen.cerradas} cerradas
-                </p>
-              </CardContent>
-            </Card>
-          </div>
+          {/* Una sola franja: lo que se viene a mirar es la tabla.
+              Card trae py-6 propio, por eso va py-0 explícito. */}
+          <Card className="py-0">
+            <CardContent className="grid grid-cols-2 lg:grid-cols-4 divide-x divide-y lg:divide-y-0 p-0">
+              <Cifra
+                icono={ClipboardCheck}
+                etiqueta="Días documentados"
+                valor={resumen.cobertura == null ? '—' : `${resumen.cobertura}%`}
+                pie={`${resumen.diasDocumentados} de ${resumen.dias} días de obra`}
+                color={colorCobertura(resumen.cobertura)}
+              />
+              <Cifra
+                icono={FileWarning}
+                etiqueta="Evidencias vacías"
+                valor={resumen.vacias}
+                pie={`de ${resumen.evidencias} · nadie puso nada dentro`}
+                color={resumen.vacias > 0 ? 'text-amber-600' : ''}
+              />
+              <Cifra
+                icono={ShieldAlert}
+                etiqueta="Jornadas sin evidencia"
+                valor={resumen.sinEvidencia}
+                pie={`${resumen.sinSeguridad} sin la de seguridad`}
+                color={resumen.sinEvidencia > 0 ? 'text-red-600' : ''}
+              />
+              <Cifra
+                icono={Camera}
+                etiqueta="Registros y fotos"
+                valor={resumen.registros}
+                pie={`${resumen.fotos} fotos · ${resumen.cerradas} cerradas`}
+                color="text-blue-600"
+              />
+            </CardContent>
+          </Card>
 
           <Card>
             <CardHeader className="pb-2">
@@ -260,21 +254,32 @@ export default function CoberturaEvidenciasPage() {
                 {!data.soloActivos && <> Incluye proyectos cerrados y cancelados.</>}
               </p>
               {ocultosVisibles.length > 0 && (
-                <p className="text-xs text-muted-foreground flex flex-wrap items-center gap-1 pt-1">
+                <div className="flex flex-wrap items-center gap-1.5 pt-1 text-xs text-muted-foreground">
                   <EyeOff className="h-3.5 w-3.5" />
-                  <span>
-                    {ocultosVisibles.length} proyecto{ocultosVisibles.length === 1 ? '' : 's'} fuera de
-                    la vista: <span className="font-mono">{ocultosVisibles.map(p => p.codigo).join(', ')}</span>
-                  </span>
-                  <Button
-                    variant="link"
-                    size="sm"
-                    className="h-auto p-0 text-xs"
-                    onClick={() => guardarOcultos([])}
-                  >
-                    Mostrar todos
-                  </Button>
-                </p>
+                  <span>Fuera de la vista — toca el código para devolverlo:</span>
+                  {ocultosVisibles.map((p) => (
+                    <button
+                      key={p.proyectoId}
+                      type="button"
+                      title={`Volver a mostrar ${p.codigo}`}
+                      onClick={() => guardarOcultos(ocultos.filter(id => id !== p.proyectoId))}
+                      className="inline-flex items-center gap-1 rounded-full border border-dashed px-2 py-0.5 font-mono text-[11px] hover:bg-muted hover:text-foreground"
+                    >
+                      <Eye className="h-3 w-3" />
+                      {p.codigo}
+                    </button>
+                  ))}
+                  {ocultosVisibles.length > 1 && (
+                    <Button
+                      variant="link"
+                      size="sm"
+                      className="h-auto p-0 text-xs"
+                      onClick={() => guardarOcultos([])}
+                    >
+                      Mostrar todos
+                    </Button>
+                  )}
+                </div>
               )}
             </CardHeader>
             <CardContent className="p-0">
