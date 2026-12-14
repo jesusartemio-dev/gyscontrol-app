@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Button } from '@/components/ui/button'
 import {
-  Home, ChevronRight, Loader2, AlertTriangle, Camera, FileWarning, ClipboardCheck, ShieldAlert, EyeOff, Eye,
+  Home, ChevronRight, Loader2, AlertTriangle, Camera, FileWarning, ClipboardCheck, ShieldAlert, EyeOff, Eye, ArrowUp, ArrowDown, ArrowUpDown,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -51,6 +51,40 @@ function colorCobertura(c: number | null): string {
 
 
 /** Celda de conteo: el 0 se ve como "nada que ver", no como un número más. */
+type ClaveOrden =
+  | 'codigo' | 'nombre' | 'jornadas' | 'conAsistencia' | 'evidencias' | 'vacias'
+  | 'sinEvidencia' | 'sinSeguridad' | 'registros' | 'fotos' | 'cobertura' | 'horas'
+
+/** Cabecera que ordena al tocarla. La flecha solo sale en la columna activa,
+ *  para que se vea de un vistazo por dónde está ordenada la tabla. */
+function Cabecera({
+  clave, ancho, derecha = true, activa, asc, onClick, children,
+}: {
+  clave: ClaveOrden
+  ancho: string
+  derecha?: boolean
+  activa: ClaveOrden
+  asc: boolean
+  onClick: (c: ClaveOrden) => void
+  children: React.ReactNode
+}) {
+  const esActiva = clave === activa
+  return (
+    <TableHead className={`text-xs ${ancho} ${derecha ? 'text-right' : ''}`}>
+      <button
+        type="button"
+        onClick={() => onClick(clave)}
+        className={`inline-flex items-center gap-0.5 hover:text-foreground ${esActiva ? 'font-semibold text-foreground' : ''} ${derecha ? 'flex-row-reverse' : ''}`}
+      >
+        {esActiva
+          ? (asc ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />)
+          : <ArrowUpDown className="h-3 w-3 opacity-30" />}
+        {children}
+      </button>
+    </TableHead>
+  )
+}
+
 /** Una cifra del resumen, en una línea. Va dentro de la franja, no de una tarjeta:
  *  cuatro tarjetas empujaban la tabla fuera de la pantalla. */
 function Cifra({
@@ -99,6 +133,18 @@ export default function CoberturaEvidenciasPage() {
     }
   }, [])
 
+  // Por defecto, el que más días de campo tiene: es el que más evidencia debería
+  // haber dejado. La API ya lo entrega así.
+  const [orden, setOrden] = useState<ClaveOrden>('jornadas')
+  const [asc, setAsc] = useState(false)
+
+  function ordenarPor(clave: ClaveOrden) {
+    if (clave === orden) { setAsc(!asc); return }
+    setOrden(clave)
+    // El código y el nombre se leen de la A a la Z; los números, de mayor a menor.
+    setAsc(clave === 'codigo' || clave === 'nombre')
+  }
+
   function guardarOcultos(ids: string[]) {
     setOcultos(ids)
     try {
@@ -119,10 +165,21 @@ export default function CoberturaEvidenciasPage() {
     },
   })
 
-  const proyectos = useMemo(
-    () => (data?.proyectos ?? []).filter(p => !ocultos.includes(p.proyectoId)),
-    [data, ocultos],
-  )
+  const proyectos = useMemo(() => {
+    const visibles = (data?.proyectos ?? []).filter(p => !ocultos.includes(p.proyectoId))
+    const signo = asc ? 1 : -1
+    return visibles.sort((a, b) => {
+      if (orden === 'codigo') return signo * a.codigo.localeCompare(b.codigo, 'es', { numeric: true })
+      if (orden === 'nombre') return signo * a.nombre.localeCompare(b.nombre, 'es')
+      // Un proyecto sin días de obra no tiene cobertura; va al final en ambos sentidos.
+      if (orden === 'cobertura') {
+        if (a.cobertura == null) return 1
+        if (b.cobertura == null) return -1
+        return signo * (a.cobertura - b.cobertura)
+      }
+      return signo * ((a[orden] as number) - (b[orden] as number))
+    })
+  }, [data, ocultos, orden, asc])
   const ocultosVisibles = (data?.proyectos ?? []).filter(p => ocultos.includes(p.proyectoId))
 
   // El resumen se recalcula sobre lo que queda a la vista. Si no, ocultar una fila
@@ -287,17 +344,53 @@ export default function CoberturaEvidenciasPage() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="text-xs pl-4 w-56">Proyecto</TableHead>
-                      <TableHead className="text-xs text-right w-24">Jornadas</TableHead>
-                      <TableHead className="text-xs text-right w-28">c/Asistencia</TableHead>
-                      <TableHead className="text-xs text-right w-24">Evidencias</TableHead>
-                      <TableHead className="text-xs text-right w-20">Vacías</TableHead>
-                      <TableHead className="text-xs text-right w-28">Sin evidencia</TableHead>
-                      <TableHead className="text-xs text-right w-24">Sin seg.</TableHead>
-                      <TableHead className="text-xs text-right w-20">Reg.</TableHead>
-                      <TableHead className="text-xs text-right w-20">Fotos</TableHead>
-                      <TableHead className="text-xs text-right w-28">Documentado</TableHead>
-                      <TableHead className="text-xs text-right w-24">HH</TableHead>
+                      <TableHead className="text-xs pl-4 w-56">
+                        <span className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => ordenarPor('codigo')}
+                            className={`inline-flex items-center gap-0.5 hover:text-foreground ${orden === 'codigo' ? 'font-semibold text-foreground' : ''}`}
+                          >
+                            {orden === 'codigo'
+                              ? (asc ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />)
+                              : <ArrowUpDown className="h-3 w-3 opacity-30" />}
+                            Código
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => ordenarPor('nombre')}
+                            className={`inline-flex items-center gap-0.5 hover:text-foreground ${orden === 'nombre' ? 'font-semibold text-foreground' : ''}`}
+                          >
+                            {orden === 'nombre'
+                              ? (asc ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />)
+                              : <ArrowUpDown className="h-3 w-3 opacity-30" />}
+                            Nombre
+                          </button>
+                        </span>
+                      </TableHead>
+                      {([
+                        ['jornadas', 'w-24', 'Jornadas'],
+                        ['conAsistencia', 'w-28', 'c/Asistencia'],
+                        ['evidencias', 'w-24', 'Evidencias'],
+                        ['vacias', 'w-20', 'Vacías'],
+                        ['sinEvidencia', 'w-28', 'Sin evidencia'],
+                        ['sinSeguridad', 'w-24', 'Sin seg.'],
+                        ['registros', 'w-20', 'Reg.'],
+                        ['fotos', 'w-20', 'Fotos'],
+                        ['cobertura', 'w-28', 'Documentado'],
+                        ['horas', 'w-24', 'HH'],
+                      ] as [ClaveOrden, string, string][]).map(([clave, ancho, etiqueta]) => (
+                        <Cabecera
+                          key={clave}
+                          clave={clave}
+                          ancho={ancho}
+                          activa={orden}
+                          asc={asc}
+                          onClick={ordenarPor}
+                        >
+                          {etiqueta}
+                        </Cabecera>
+                      ))}
                       <TableHead className="w-10 pr-2" />
                     </TableRow>
                   </TableHeader>
