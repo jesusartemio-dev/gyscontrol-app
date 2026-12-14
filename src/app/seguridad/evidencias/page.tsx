@@ -17,6 +17,7 @@ import {
   Lock,
   LockOpen,
   Plus,
+  ImageOff,
   Trash2,
   Users,
 } from 'lucide-react'
@@ -58,6 +59,16 @@ import { SelectorJornada, type JornadaActiva } from '@/components/seguridad/regi
 import { TIPO_REGISTRO_LABELS, type TipoRegistroSeguridad } from '@/lib/validators/registroSeguridad'
 import { rangoSemanaIso } from '@/lib/validators/reporteSeguridad'
 import { cn } from '@/lib/utils'
+import { AsistenciasSinJornada } from '@/components/evidencias/AsistenciasSinJornada'
+
+interface JornadaResumen {
+  id: string
+  fechaTrabajo: string
+  estado: string
+  ubicacion: string | null
+  proyecto: { id: string; codigo: string; nombre: string }
+  supervisor: { id: string; name: string | null }
+}
 
 interface EvidenciaResumen {
   id: string
@@ -66,18 +77,21 @@ interface EvidenciaResumen {
   fechaCierre: string | null
   createdAt: string
   updatedAt: string
-  jornada: {
-    id: string
-    fechaTrabajo: string
-    estado: string
-    ubicacion: string | null
-    proyecto: { id: string; codigo: string; nombre: string }
-    supervisor: { id: string; name: string | null }
-  }
   creadoPor: { id: string; name: string | null }
   registrosCount: number
   fotosCount: number
   tipoCount: Partial<Record<TipoRegistroSeguridad, number>>
+  descripciones: string[]
+}
+
+/**
+ * Una jornada de campo del rango con su evidencia de seguridad, que puede faltar.
+ * Las jornadas sin evidencia también se listan: antes no existían para esta
+ * pantalla y el día quedaba sin documentar sin que nadie se enterara.
+ */
+interface FilaJornada {
+  jornada: JornadaResumen
+  evidencia: EvidenciaResumen | null
 }
 
 interface ProyectoOpt {
@@ -121,7 +135,7 @@ function RegistrosEvidencia({
   jornada,
 }: {
   evidenciaId: string
-  jornada: EvidenciaResumen['jornada']
+  jornada: JornadaResumen
 }) {
   const { data, isLoading } = useQuery<RegistroListaItem[]>({
     queryKey: ['seguridad', 'registros-ev', evidenciaId],
@@ -284,7 +298,7 @@ export default function EvidenciasListaPage() {
     return sp.toString()
   }, [filtroProyecto, filtroFechaDesde, filtroFechaHasta, filtroEstado])
 
-  const evidenciasQuery = useQuery<EvidenciaResumen[]>({
+  const evidenciasQuery = useQuery<FilaJornada[]>({
     queryKey: ['seguridad', 'evidencias', queryString],
     queryFn: async () => {
       const url = `/api/seguridad/evidencias${queryString ? `?${queryString}` : ''}`
@@ -346,7 +360,7 @@ export default function EvidenciasListaPage() {
     }
   }, [proyectoIdParam, rangoSemana])
 
-  const evidencias = evidenciasQuery.data ?? []
+  const filas = evidenciasQuery.data ?? []
 
   return (
     <div className="container mx-auto p-4 sm:p-6 space-y-4 max-w-5xl">
@@ -447,18 +461,78 @@ export default function EvidenciasListaPage() {
         <div className="rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-700">
           No se pudieron cargar las evidencias.
         </div>
-      ) : evidencias.length === 0 ? (
+      ) : filas.length === 0 ? (
         <div className="py-16 text-center text-sm text-muted-foreground">
-          No hay evidencias en el rango seleccionado.
+          No hubo trabajo de campo en el rango seleccionado.
         </div>
       ) : (
         <div className="space-y-2">
-          {evidencias.map((ev) => {
+          {/* La asistencia existe y la jornada no: sin esto la fila desaparecía
+              entera y nadie se enteraba de que ese día quedó huérfano. */}
+          <AsistenciasSinJornada
+            fechaDesde={filtroFechaDesde}
+            fechaHasta={filtroFechaHasta}
+            proyectoId={filtroProyecto || undefined}
+            onCreada={() => queryClient.invalidateQueries({ queryKey: ['seguridad', 'evidencias'] })}
+          />
+          {filas.map(({ jornada, evidencia: ev }) => {
+            // Hubo jornada y nadie abrió la evidencia: el día existe y no hay nada
+            // que lo sustente. Se ofrece crearla desde aquí, que es donde se nota.
+            if (!ev) {
+              return (
+                <div
+                  key={jornada.id}
+                  className="flex items-center gap-3 rounded-lg border border-dashed border-amber-300 bg-amber-50/60 px-4 py-3"
+                >
+                  <HardHat className="h-4 w-4 shrink-0 text-amber-600" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-amber-900">
+                      Hubo jornada, pero nadie creó la evidencia de seguridad
+                      <span className="ml-2 rounded bg-gray-200 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                        {jornada.proyecto.codigo}
+                      </span>
+                    </p>
+                    <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+                      <span className="flex items-center gap-1">
+                        <CalendarDays className="h-3 w-3" />
+                        {formatFecha(jornada.fechaTrabajo)}
+                      </span>
+                      {jornada.supervisor.name && (
+                        <span className="flex items-center gap-1">
+                          <Users className="h-3 w-3" /> {jornada.supervisor.name}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-8 shrink-0 border-amber-400 bg-white text-xs text-amber-800 hover:bg-amber-100"
+                    disabled={abrirEvidenciaMutation.isPending}
+                    onClick={() => abrirEvidenciaMutation.mutate(jornada.id)}
+                  >
+                    <Plus className="mr-1 h-3.5 w-3.5" /> Crear evidencia
+                  </Button>
+                </div>
+              )
+            }
+
             const isExpanded = expandedIds.has(ev.id)
+            // Lo que falta tiene que verse sin desplegar la ficha, igual que en las
+            // evidencias técnicas: vacía del todo, o con registros pero sin fotos.
+            const sinRegistros = ev.registrosCount === 0
+            const sinFotos = !sinRegistros && ev.fotosCount === 0
             return (
               <div
                 key={ev.id}
-                className="border border-gray-200 rounded-lg overflow-hidden shadow-sm bg-white"
+                className={cn(
+                  'rounded-lg border border-l-4 overflow-hidden shadow-sm',
+                  sinRegistros
+                    ? 'border-gray-200 border-l-amber-500 bg-amber-50/60'
+                    : sinFotos
+                      ? 'border-gray-200 border-l-amber-300 bg-white'
+                      : 'border-gray-200 border-l-emerald-500 bg-white',
+                )}
               >
                 {/* ── Card header ── */}
                 <div className="px-4 py-3 space-y-2">
@@ -467,21 +541,39 @@ export default function EvidenciasListaPage() {
                       <HardHat className="h-4 w-4 text-orange-600 shrink-0 mt-0.5" />
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-sm font-semibold leading-tight">
-                            {ev.jornada.proyecto.nombre}
+                          {/* Qué se habló o inspeccionó ese día. El nombre del
+                              proyecto se repetía idéntico en todas las fichas. */}
+                          <span
+                            className={cn(
+                              'text-sm leading-tight',
+                              ev.descripciones.length > 0
+                                ? 'font-semibold'
+                                : 'font-medium text-amber-700',
+                            )}
+                            title={ev.descripciones.join(' · ') || undefined}
+                          >
+                            {ev.descripciones[0] ?? 'Día sin documentar — sin registros ni fotos'}
                           </span>
-                          <span className="text-[10px] font-mono text-muted-foreground bg-gray-200 px-1.5 py-0.5 rounded shrink-0">
-                            {ev.jornada.proyecto.codigo}
+                          {ev.registrosCount > 1 && (
+                            <span className="text-[10px] text-muted-foreground shrink-0">
+                              +{ev.registrosCount - 1}
+                            </span>
+                          )}
+                          <span
+                            className="text-[10px] font-mono text-muted-foreground bg-gray-200 px-1.5 py-0.5 rounded shrink-0"
+                            title={jornada.proyecto.nombre}
+                          >
+                            {jornada.proyecto.codigo}
                           </span>
                         </div>
                         <div className="flex items-center gap-3 flex-wrap mt-1">
                           <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
                             <CalendarDays className="h-3 w-3" />
-                            {formatFecha(ev.jornada.fechaTrabajo)}
+                            {formatFecha(jornada.fechaTrabajo)}
                           </span>
-                          {ev.jornada.supervisor.name && (
+                          {jornada.supervisor.name && (
                             <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
-                              <Users className="h-3 w-3" /> {ev.jornada.supervisor.name}
+                              <Users className="h-3 w-3" /> {jornada.supervisor.name}
                             </span>
                           )}
                         </div>
@@ -540,22 +632,28 @@ export default function EvidenciasListaPage() {
 
                   <div className="flex items-center gap-3 text-[11px] text-muted-foreground pt-1 border-t border-gray-100">
                     <span>{ev.registrosCount} registros</span>
-                    <span className="flex items-center gap-1">
-                      <ImageIcon className="h-3 w-3" /> {ev.fotosCount} fotos
-                    </span>
+                    {ev.fotosCount > 0 ? (
+                      <span className="flex items-center gap-1">
+                        <ImageIcon className="h-3 w-3" /> {ev.fotosCount} fotos
+                      </span>
+                    ) : sinFotos ? (
+                      <span className="flex items-center gap-1 rounded border border-amber-300 bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                        <ImageOff className="h-3 w-3" /> Sin fotos
+                      </span>
+                    ) : null}
                     <span>Abierta por {ev.creadoPor.name ?? '—'}</span>
                     <Link
                       href={`/seguridad/evidencias/${ev.id}`}
                       className="ml-auto flex items-center gap-1 text-orange-600 hover:text-orange-700 font-medium"
                     >
-                      Abrir cuaderno <ExternalLink className="h-3 w-3" />
+                      Abrir evidencia <ExternalLink className="h-3 w-3" />
                     </Link>
                   </div>
                 </div>
 
                 {/* ── Registros expandibles ── */}
                 {isExpanded && (
-                  <RegistrosEvidencia evidenciaId={ev.id} jornada={ev.jornada} />
+                  <RegistrosEvidencia evidenciaId={ev.id} jornada={jornada} />
                 )}
 
                 {esAdmin && (

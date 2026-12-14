@@ -68,6 +68,7 @@ import { SelectorJornada, type JornadaActiva } from '@/components/proyectos/evid
 import { TIPO_REGISTRO_AVANCE_LABELS, type TipoRegistroAvance } from '@/lib/validators/registroAvance'
 import { ROLES_PERMITIDOS } from '@/lib/auth/rolesEvidenciaProyecto'
 import { cn } from '@/lib/utils'
+import { AsistenciasSinJornada } from '@/components/evidencias/AsistenciasSinJornada'
 
 interface JornadaResumen {
   id: string
@@ -538,6 +539,14 @@ function EvidenciasAvanceListaContenido() {
         </div>
       ) : (
         <div className="space-y-2">
+          {/* La asistencia existe y la jornada no: sin esto la fila desaparecía
+              entera y nadie se enteraba de que ese día quedó huérfano. */}
+          <AsistenciasSinJornada
+            fechaDesde={filtroFechaDesde}
+            fechaHasta={filtroFechaHasta}
+            proyectoId={filtroProyecto || undefined}
+            onCreada={() => queryClient.invalidateQueries({ queryKey: ['proyectos', 'evidencias'] })}
+          />
           {evidencias.map((item) => {
             const { jornada, evidencia: ev } = item
 
@@ -547,15 +556,15 @@ function EvidenciasAvanceListaContenido() {
               return (
                 <div
                   key={jornada.id}
-                  className="border border-dashed border-gray-200 rounded-lg bg-gray-50/60 px-4 py-3 flex items-center gap-3"
+                  className="border border-dashed border-amber-300 rounded-lg bg-amber-50/60 px-4 py-3 flex items-center gap-3"
                 >
-                  <HardHat className="h-4 w-4 text-gray-400 shrink-0" />
+                  <HardHat className="h-4 w-4 text-amber-600 shrink-0" />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       {/* La evidencia no nace con la jornada: se crea el día que alguien
                           crea la evidencia. Si nadie la creó, no hay nada que listar, y
                           eso es lo que dice esta fila. */}
-                      <span className="text-sm font-medium text-gray-600">
+                      <span className="text-sm font-medium text-amber-900">
                         Hubo jornada, pero nadie creó la evidencia
                       </span>
                       <span

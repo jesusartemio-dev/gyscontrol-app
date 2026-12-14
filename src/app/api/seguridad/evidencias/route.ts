@@ -9,6 +9,14 @@ import type { Prisma } from '@prisma/client'
 
 const ROLES_PERMITIDOS = ['admin', 'gerente', 'gestor', 'seguridad']
 
+/**
+ * Lista las JORNADAS de campo del rango con su evidencia de seguridad, que puede
+ * faltar — no al revés.
+ *
+ * Listando evidencias, una jornada sin evidencia simplemente no existía para esta
+ * pantalla: nadie se enteraba de que ese día quedó sin documentar. Es el mismo
+ * criterio que ya usa la lista de evidencias técnicas.
+ */
 export async function GET(req: NextRequest) {
   try {
     const session = await getServerSession(authOptions)
@@ -26,82 +34,113 @@ export async function GET(req: NextRequest) {
     const fechaHasta = searchParams.get('fechaHasta')
     const creadoPorId = searchParams.get('creadoPorId') ?? undefined
 
-    const where: Prisma.EvidenciaSeguridadWhereInput = {}
-
-    if (estadoParam) {
-      const parsed = estadoEvidenciaSeguridadEnum.safeParse(estadoParam)
-      if (!parsed.success) {
-        return NextResponse.json({ error: 'Estado inválido' }, { status: 400 })
-      }
-      where.estado = parsed.data
+    const estadoFiltro = estadoParam ? estadoEvidenciaSeguridadEnum.safeParse(estadoParam) : null
+    if (estadoParam && !estadoFiltro?.success) {
+      return NextResponse.json({ error: 'Estado inválido' }, { status: 400 })
     }
 
-    if (creadoPorId) where.creadoPorId = creadoPorId
-
-    if (fechaDesde || fechaHasta || proyectoId) {
-      const jornadaFilter: Prisma.RegistroHorasCampoWhereInput = {}
-      if (proyectoId) jornadaFilter.proyectoId = proyectoId
-      if (fechaDesde || fechaHasta) {
-        jornadaFilter.fechaTrabajo = {}
-        if (fechaDesde) jornadaFilter.fechaTrabajo.gte = new Date(fechaDesde)
-        if (fechaHasta) {
-          const hasta = new Date(fechaHasta)
-          hasta.setHours(23, 59, 59, 999)
-          jornadaFilter.fechaTrabajo.lte = hasta
-        }
+    const where: Prisma.RegistroHorasCampoWhereInput = {}
+    if (proyectoId) where.proyectoId = proyectoId
+    if (fechaDesde || fechaHasta) {
+      where.fechaTrabajo = {}
+      if (fechaDesde) where.fechaTrabajo.gte = new Date(fechaDesde)
+      if (fechaHasta) {
+        const hasta = new Date(fechaHasta)
+        hasta.setHours(23, 59, 59, 999)
+        where.fechaTrabajo.lte = hasta
       }
-      where.jornada = jornadaFilter
     }
+    if (creadoPorId) where.evidenciaSeguridad = { creadoPorId }
 
-    const evidencias = await prisma.evidenciaSeguridad.findMany({
+    const jornadas = await prisma.registroHorasCampo.findMany({
       where,
-      include: {
-        jornada: {
+      select: {
+        id: true,
+        fechaTrabajo: true,
+        estado: true,
+        ubicacion: true,
+        proyecto: { select: { id: true, codigo: true, nombre: true } },
+        supervisor: { select: { id: true, name: true } },
+        evidenciaSeguridad: {
           select: {
             id: true,
-            fechaTrabajo: true,
             estado: true,
-            ubicacion: true,
-            proyecto: { select: { id: true, codigo: true, nombre: true } },
-            supervisor: { select: { id: true, name: true } },
-          },
-        },
-        creadoPor: { select: { id: true, name: true } },
-        registros: {
-          select: {
-            id: true,
-            tipo: true,
-            _count: { select: { fotos: true } },
+            observaciones: true,
+            fechaCierre: true,
+            createdAt: true,
+            updatedAt: true,
+            creadoPor: { select: { id: true, name: true } },
+            registros: {
+              select: { id: true, tipo: true, descripcion: true, _count: { select: { fotos: true } } },
+              orderBy: { createdAt: 'asc' },
+            },
           },
         },
       },
-      orderBy: { jornada: { fechaTrabajo: 'desc' } },
+      orderBy: { fechaTrabajo: 'desc' },
+      take: 300,
     })
 
-    // Resumen liviano para la lista
-    const resumen = evidencias.map((ev) => {
+    let resultado = jornadas.map((j) => {
+      const ev = j.evidenciaSeguridad
+      if (!ev) {
+        return {
+          jornada: {
+            id: j.id,
+            fechaTrabajo: j.fechaTrabajo,
+            estado: j.estado,
+            ubicacion: j.ubicacion,
+            proyecto: j.proyecto,
+            supervisor: j.supervisor,
+          },
+          evidencia: null,
+        }
+      }
+
       const tipoCount: Record<string, number> = {}
       let fotosCount = 0
       for (const r of ev.registros) {
         tipoCount[r.tipo] = (tipoCount[r.tipo] ?? 0) + 1
         fotosCount += r._count.fotos
       }
+
       return {
-        id: ev.id,
-        estado: ev.estado,
-        observaciones: ev.observaciones,
-        fechaCierre: ev.fechaCierre,
-        createdAt: ev.createdAt,
-        updatedAt: ev.updatedAt,
-        jornada: ev.jornada,
-        creadoPor: ev.creadoPor,
-        registrosCount: ev.registros.length,
-        fotosCount,
-        tipoCount,
+        jornada: {
+          id: j.id,
+          fechaTrabajo: j.fechaTrabajo,
+          estado: j.estado,
+          ubicacion: j.ubicacion,
+          proyecto: j.proyecto,
+          supervisor: j.supervisor,
+        },
+        evidencia: {
+          id: ev.id,
+          estado: ev.estado,
+          observaciones: ev.observaciones,
+          fechaCierre: ev.fechaCierre,
+          createdAt: ev.createdAt,
+          updatedAt: ev.updatedAt,
+          creadoPor: ev.creadoPor,
+          registrosCount: ev.registros.length,
+          fotosCount,
+          tipoCount,
+          // Qué se documentó ese día: el nombre del proyecto se repetía idéntico
+          // en todas las fichas y no dejaba distinguir una jornada de otra.
+          descripciones: ev.registros
+            .map((r) => r.descripcion?.trim())
+            .filter((d): d is string => !!d)
+            .slice(0, 3),
+        },
       }
     })
 
-    return NextResponse.json(resumen)
+    // El filtro de estado solo aplica a jornadas que SÍ tienen evidencia: las que
+    // no tienen ninguna no calzan ni en "abierta" ni en "cerrada".
+    if (estadoFiltro?.success) {
+      resultado = resultado.filter((r) => r.evidencia?.estado === estadoFiltro.data)
+    }
+
+    return NextResponse.json(resultado)
   } catch (error) {
     console.error('Error al listar evidencias:', error)
     return NextResponse.json({ error: 'Error al listar evidencias' }, { status: 500 })

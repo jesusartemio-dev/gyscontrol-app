@@ -60,7 +60,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const asistencia = await prisma.jornadaAsistencia.findUnique({
     where: { id },
-    select: { id: true, fecha: true, supervisorId: true, activa: true },
+    select: { id: true, fecha: true, supervisorId: true, activa: true, registroHorasCampoId: true },
   })
   if (!asistencia) {
     return NextResponse.json({ message: 'Asistencia no encontrada' }, { status: 404 })
@@ -118,6 +118,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       asistenciaId: asistencia.id,
     }, session.user.id),
   )
+
+  // Si la asistencia se quedó sin jornada principal (nunca la tuvo, o se eliminó),
+  // esta pasa a serlo: es la que recibe el alta automática de quien marca por QR.
+  if (!asistencia.registroHorasCampoId) {
+    await prisma.jornadaAsistencia.update({
+      where: { id: asistencia.id },
+      data: { registroHorasCampoId: jornada.id },
+    })
+  }
 
   return NextResponse.json({ id: jornada.id, proyecto, yaExistia: false }, { status: 201 })
 }
