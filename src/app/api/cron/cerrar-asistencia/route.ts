@@ -83,10 +83,27 @@ export async function GET(request: NextRequest) {
       horaDeSalidaReal.set(k, new Date(ordenadas[Math.floor(ordenadas.length / 2)]))
     }
 
-    const pendientes = ingresos.filter(i => {
-      const k = i.jornadaAsistenciaId ?? SIN_JORNADA
-      return !salidasPorJornada.get(k)?.has(i.userId)
-    })
+    // Una salida por persona y asistencia, no una por ingreso.
+    //
+    // Hay quien toca "Ingreso" cuando se va, así que le quedan dos ingresos y
+    // ninguna salida. El cron recorría los ingresos sueltos y le creaba DOS
+    // salidas idénticas, inflando sus horas del día. Nos quedamos con el primer
+    // ingreso, que es el real; el de la tarde es la salida mal marcada.
+    const porPersona = new Map<string, (typeof ingresos)[number]>()
+    const ingresosPorPersona = new Map<string, Date[]>()
+    for (const i of ingresos) {
+      const k = `${i.jornadaAsistenciaId ?? SIN_JORNADA}|${i.userId}`
+      const todos = ingresosPorPersona.get(k)
+      if (todos) todos.push(i.fechaHora)
+      else ingresosPorPersona.set(k, [i.fechaHora])
+      if (salidasPorJornada.get(i.jornadaAsistenciaId ?? SIN_JORNADA)?.has(i.userId)) continue
+      const previo = porPersona.get(k)
+      if (!previo || i.fechaHora < previo.fechaHora) porPersona.set(k, i)
+    }
+    for (const lista of ingresosPorPersona.values()) {
+      lista.sort((a, b) => a.getTime() - b.getTime())
+    }
+    const pendientes = [...porPersona.values()]
 
     const cerradas: string[] = []
     const errores: { userId: string; error: string }[] = []
@@ -120,12 +137,23 @@ export async function GET(request: NextRequest) {
           continue
         }
 
-        // La hora de la cuadrilla manda sobre la oficial: es la única señal de
-        // que ese día se trabajó en sobretiempo. Solo sirve si es posterior al
-        // ingreso de esta persona (quien llegó cuando el resto ya se iba, no).
+        // De dónde sale la hora, en orden de qué tan directa es la evidencia:
+        //
+        // 1. Su propio segundo ingreso del día. Quien toca "Ingreso" al irse deja
+        //    la hora exacta en que se fue, solo con el tipo equivocado. Es el dato
+        //    más fiable que hay de esta persona, mejor que cualquier promedio.
+        // 2. La salida de su cuadrilla, que es cuando terminó el trabajo ese día.
+        // 3. La hora oficial de la sede, si no hay nada más.
+        const suyos = ingresosPorPersona.get(
+          `${ingreso.jornadaAsistenciaId ?? SIN_JORNADA}|${ingreso.userId}`,
+        )
+        const MIN_SEPARACION_MS = 4 * 60 * 60 * 1000
+        const marcoAlIrse = suyos?.find(
+          f => f.getTime() - ingreso.fechaHora.getTime() >= MIN_SEPARACION_MS,
+        )
         const deLaCuadrilla = horaDeSalidaReal.get(ingreso.jornadaAsistenciaId ?? SIN_JORNADA)
-        const usaCuadrilla = !!deLaCuadrilla && deLaCuadrilla > ingreso.fechaHora
-        const fechaHora = usaCuadrilla ? deLaCuadrilla! : fechaEsperada
+        const usaCuadrilla = !marcoAlIrse && !!deLaCuadrilla && deLaCuadrilla > ingreso.fechaHora
+        const fechaHora = marcoAlIrse ?? (usaCuadrilla ? deLaCuadrilla! : fechaEsperada)
 
         await prisma.asistencia.create({
           data: {
@@ -144,10 +172,16 @@ export async function GET(request: NextRequest) {
             dispositivoId: ingreso.dispositivoId,
             dispositivoEraNuevo: false,
             estado: 'a_tiempo',
-            observacion: usaCuadrilla
-              ? 'Cierre automático: no marcó salida. Hora tomada de la salida de su cuadrilla (mediana), que es cuando terminó el trabajo ese día.'
-              : 'Cierre automático: no marcó salida y nadie más marcó en esta asistencia. Hora oficial de la sede.',
-            banderas: usaCuadrilla ? ['auto_cierre', 'hora_de_cuadrilla'] : ['auto_cierre'],
+            observacion: marcoAlIrse
+              ? 'Cierre automático: al irse tocó "Ingreso" en vez de "Salida". Se usa la hora de ese marcaje, que es la hora real en que se retiró.'
+              : usaCuadrilla
+                ? 'Cierre automático: no marcó salida. Hora tomada de la salida de su cuadrilla (mediana), que es cuando terminó el trabajo ese día.'
+                : 'Cierre automático: no marcó salida y nadie más marcó en esta asistencia. Hora oficial de la sede.',
+            banderas: marcoAlIrse
+              ? ['auto_cierre', 'ingreso_mal_marcado']
+              : usaCuadrilla
+                ? ['auto_cierre', 'hora_de_cuadrilla']
+                : ['auto_cierre'],
           },
         })
         cerradas.push(ingreso.userId)
