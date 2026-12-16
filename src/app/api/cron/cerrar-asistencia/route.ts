@@ -1,9 +1,10 @@
 // ===================================================
 // CRON: Cierre automático de asistencia
 // Ejecuta diariamente a las 04:59 UTC (23:59 Lima)
-// Busca ingresos del día sin salida correspondiente y
-// registra una salida automática a la hora oficial de la
-// ubicación (o a la hora actual si no hay horario definido).
+// Busca ingresos del día sin salida correspondiente y les
+// registra una salida a la hora en que salió su cuadrilla
+// (mediana de las salidas reales de esa misma asistencia).
+// Si nadie más marcó, cae a la hora oficial de la ubicación.
 // ===================================================
 
 import { NextRequest, NextResponse } from 'next/server'
@@ -55,7 +56,7 @@ export async function GET(request: NextRequest) {
         tipo: 'salida',
         fechaHora: { gte: inicioDiaLima, lte: finDiaLima },
       },
-      select: { userId: true, jornadaAsistenciaId: true },
+      select: { userId: true, jornadaAsistenciaId: true, fechaHora: true, banderas: true },
     })
     const SIN_JORNADA = '__sin_jornada__'
     const salidasPorJornada = new Map<string, Set<string>>()
@@ -63,6 +64,23 @@ export async function GET(request: NextRequest) {
       const k = s.jornadaAsistenciaId ?? SIN_JORNADA
       if (!salidasPorJornada.has(k)) salidasPorJornada.set(k, new Set())
       salidasPorJornada.get(k)!.add(s.userId)
+    }
+
+    // A qué hora se fue realmente la cuadrilla de cada asistencia.
+    //
+    // Antes se usaba la hora oficial de la sede. Eso le borra el sobretiempo a
+    // quien no marcó: si el equipo trabajó hasta las 21:00, ponerle salida a las
+    // 18:00 le quita tres horas que sí estuvo. Las salidas de sus compañeros son
+    // la mejor evidencia que hay de cuándo terminó el trabajo ese día.
+    //
+    // Mediana y no la última: así ni el que se fue antes por una emergencia ni el
+    // que se quedó una hora más arrastran la hora de todos los demás. Solo cuentan
+    // las salidas que marcó una persona — las que puso este mismo cron otro día no
+    // son evidencia de nada.
+    const horaDeSalidaReal = new Map<string, Date>()
+    for (const [k, lista] of agruparSalidasReales(salidas)) {
+      const ordenadas = lista.map(d => d.getTime()).sort((a, b) => a - b)
+      horaDeSalidaReal.set(k, new Date(ordenadas[Math.floor(ordenadas.length / 2)]))
     }
 
     const pendientes = ingresos.filter(i => {
@@ -102,6 +120,13 @@ export async function GET(request: NextRequest) {
           continue
         }
 
+        // La hora de la cuadrilla manda sobre la oficial: es la única señal de
+        // que ese día se trabajó en sobretiempo. Solo sirve si es posterior al
+        // ingreso de esta persona (quien llegó cuando el resto ya se iba, no).
+        const deLaCuadrilla = horaDeSalidaReal.get(ingreso.jornadaAsistenciaId ?? SIN_JORNADA)
+        const usaCuadrilla = !!deLaCuadrilla && deLaCuadrilla > ingreso.fechaHora
+        const fechaHora = usaCuadrilla ? deLaCuadrilla! : fechaEsperada
+
         await prisma.asistencia.create({
           data: {
             userId: ingreso.userId,
@@ -109,7 +134,9 @@ export async function GET(request: NextRequest) {
             ubicacionId: ingreso.ubicacionId,
             jornadaAsistenciaId: ingreso.jornadaAsistenciaId,
             tipo: 'salida',
-            fechaHora: fechaEsperada, // se registra a la hora oficial de salida
+            fechaHora,
+            // Lo que debía durar el turno según el horario, independiente de la
+            // hora que se le asigna: así el sobretiempo sigue siendo visible.
             fechaEsperada,
             minutosTarde: 0,
             dentroGeofence: true,
@@ -117,8 +144,10 @@ export async function GET(request: NextRequest) {
             dispositivoId: ingreso.dispositivoId,
             dispositivoEraNuevo: false,
             estado: 'a_tiempo',
-            observacion: 'Cierre automático: el trabajador no marcó salida',
-            banderas: ['auto_cierre'],
+            observacion: usaCuadrilla
+              ? 'Cierre automático: no marcó salida. Hora tomada de la salida de su cuadrilla (mediana), que es cuando terminó el trabajo ese día.'
+              : 'Cierre automático: no marcó salida y nadie más marcó en esta asistencia. Hora oficial de la sede.',
+            banderas: usaCuadrilla ? ['auto_cierre', 'hora_de_cuadrilla'] : ['auto_cierre'],
           },
         })
         cerradas.push(ingreso.userId)
@@ -154,6 +183,25 @@ export async function GET(request: NextRequest) {
     console.error('[cerrar-asistencia] error', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
+}
+
+/**
+ * Salidas marcadas por una persona, agrupadas por asistencia. Deja fuera las que
+ * creó este mismo cron: si las contáramos, un día sin nadie que marque arrastraría
+ * la hora oficial al día siguiente como si fuera evidencia.
+ */
+function agruparSalidasReales(
+  salidas: Array<{ jornadaAsistenciaId: string | null; fechaHora: Date; banderas: string[] }>,
+): Map<string, Date[]> {
+  const porJornada = new Map<string, Date[]>()
+  for (const s of salidas) {
+    if (s.banderas?.includes('auto_cierre')) continue
+    const k = s.jornadaAsistenciaId ?? '__sin_jornada__'
+    const lista = porJornada.get(k)
+    if (lista) lista.push(s.fechaHora)
+    else porJornada.set(k, [s.fechaHora])
+  }
+  return porJornada
 }
 
 /**
