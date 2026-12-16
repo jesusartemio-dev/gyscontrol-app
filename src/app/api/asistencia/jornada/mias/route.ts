@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { tieneRol } from '@/lib/auth/roles'
+import { esMiAsistencia } from '@/lib/services/permisosAsistencia'
 import type { Prisma } from '@prisma/client'
 
 /** Quienes pueden ver y borrar las asistencias de todos, no solo las suyas. */
@@ -28,7 +29,7 @@ export async function GET(req: Request) {
 
   const where: Prisma.JornadaAsistenciaWhereInput = todas
     ? {}
-    : { supervisorId: session.user.id }
+    : esMiAsistencia(session.user.id)
 
   const jornadas = await prisma.jornadaAsistencia.findMany({
     where,
@@ -42,6 +43,8 @@ export async function GET(req: Request) {
       cerradaEn: true,
       supervisorId: true,
       supervisor: { select: { name: true, email: true } },
+      registroHorasCampo: { select: { supervisorId: true } },
+      jornadas: { select: { supervisorId: true } },
       ubicacion: { select: { nombre: true } },
       proyecto: { select: { codigo: true, nombre: true } },
       _count: { select: { asistencias: true } },
@@ -59,8 +62,12 @@ export async function GET(req: Request) {
       proyectoCodigo: j.proyecto?.codigo ?? null,
       proyectoNombre: j.proyecto?.nombre ?? null,
       marcajes: j._count.asistencias,
-      // Para distinguir en la vista de admin de quién es cada una.
-      esMia: j.supervisorId === session.user.id,
+      // "Mía" es también la que abrió otro y me dejó de responsable: soy quien
+      // está en obra con el QR, así que soy quien la cierra.
+      esMia:
+        j.supervisorId === session.user.id ||
+        j.registroHorasCampo?.supervisorId === session.user.id ||
+        j.jornadas.some((x) => x.supervisorId === session.user.id),
       supervisor: j.supervisor?.name ?? j.supervisor?.email ?? '—',
     })),
   )

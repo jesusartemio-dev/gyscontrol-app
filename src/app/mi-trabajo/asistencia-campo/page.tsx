@@ -299,7 +299,15 @@ export default function AsistenciaCampoPage() {
       const jornadaRes = await fetch('/api/asistencia/jornada/activa').then(rr => rr.json())
       setJornada(jornadaRes)
       cargarHistorial()
-      toast.success('Asistencia de campo activa. Comparte el QR con tu equipo.')
+      if (j.yaEraResponsable) {
+        toast.info(
+          `Ya eras responsable de una asistencia abierta hoy aquí${j.abiertaPor ? ` (la abrió ${j.abiertaPor})` : ''}. ` +
+          'Es la que tienes en pantalla: usa ese QR en vez de abrir otra.',
+          { duration: 12000 },
+        )
+      } else {
+        toast.success('Asistencia de campo activa. Comparte el QR con tu equipo.')
+      }
 
       // Otra asistencia abierta hoy en la misma sede. No es error — dos
       // proyectos a la vez en la misma planta es normal — pero si nadie lo

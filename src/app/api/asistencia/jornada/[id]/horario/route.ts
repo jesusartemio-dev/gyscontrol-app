@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import { puedeOperarAsistencia } from '@/lib/services/permisosAsistencia'
 
 // Valida "HH:MM" o null
 function esHoraValida(v: unknown): v is string | null {
@@ -30,9 +31,9 @@ export async function PATCH(
   const jornada = await prisma.jornadaAsistencia.findUnique({ where: { id } })
   if (!jornada) return NextResponse.json({ error: 'Jornada no encontrada' }, { status: 404 })
 
-  // Solo el supervisor dueño o un admin pueden editar
+  // El dueño, el responsable en obra o un admin.
   const esAdmin = tieneRol(session, ['admin', 'gerente'])
-  if (jornada.supervisorId !== session.user.id && !esAdmin) {
+  if (!(await puedeOperarAsistencia(jornada.id, session.user.id)) && !esAdmin) {
     return NextResponse.json({ error: 'Sin permisos' }, { status: 403 })
   }
 

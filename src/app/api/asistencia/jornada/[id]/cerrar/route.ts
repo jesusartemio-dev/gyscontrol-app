@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import { puedeOperarAsistencia } from '@/lib/services/permisosAsistencia'
 import { tieneRol } from '@/lib/auth/roles'
 import { calcularFechaEsperada } from '@/lib/services/asistencia'
 
@@ -47,7 +48,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     },
   })
   if (!jornada) return NextResponse.json({ message: 'No encontrada' }, { status: 404 })
-  if (jornada.supervisorId !== session.user.id && !tieneRol(session, ROLES_ADMIN)) {
+  if (
+    !(await puedeOperarAsistencia(jornada.id, session.user.id)) &&
+    !tieneRol(session, ROLES_ADMIN)
+  ) {
     return NextResponse.json({ message: 'No autorizado' }, { status: 403 })
   }
 

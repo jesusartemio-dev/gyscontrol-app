@@ -83,7 +83,11 @@ interface JornadaCampo {
   proyecto: { codigo: string; nombre: string } | null
   /** Todos los proyectos del día bajo esta asistencia, no solo el principal. */
   proyectos: Array<{ codigo: string; nombre: string }>
-  supervisor: { name: string | null }
+  /** Quien está en obra con el QR: el responsable de la jornada de trabajo. */
+  responsable: { id: string; name: string | null }
+  /** Quien la abrió. Puede no ser el mismo (se abre desde la oficina). */
+  creador: { id: string; name: string | null }
+  supervisor: { id: string; name: string | null }
 }
 
 interface MarcajeCampo {
@@ -506,11 +510,18 @@ export default function MarcarPage() {
                         }
                         return lista.length === 1 ? `Proyecto: ${lista[0].nombre} — ` : ''
                       })()}
-                      {j.supervisor.name
-                        ? `Supervisor: ${j.supervisor.name} — `
+                      {j.responsable?.name
+                        ? `Responsable: ${j.responsable.name} — `
                         : ''}
-                      Pide el QR a tu supervisor o encargado para registrar tu ingreso/salida.
+                      Pide el QR a tu responsable o encargado para registrar tu ingreso/salida.
                     </p>
+                    {/* Quien la abrió solo se menciona si no es quien está en obra:
+                        así nadie confunde su propia asistencia con la de otro. */}
+                    {j.creador?.id && j.responsable?.id && j.creador.id !== j.responsable.id && (
+                      <p className="mt-0.5 text-[11px] text-blue-600">
+                        Abierta por {j.creador.name} para {j.responsable.name}.
+                      </p>
+                    )}
                     {(() => {
                       const ing = j.horaIngresoOverride || j.ubicacion.horaIngreso
                       const sal = j.horaSalidaOverride || j.ubicacion.horaSalida

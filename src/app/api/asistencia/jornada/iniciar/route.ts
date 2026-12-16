@@ -46,6 +46,33 @@ export async function POST(req: Request) {
     responsableId = body.responsableId
   }
 
+  // Si esta persona ya es responsable de una asistencia activa hoy en esta sede,
+  // se le devuelve esa en vez de abrirle otra. La clave única va por supervisor,
+  // así que a quien le asignaron la asistencia de otro no le chocaba nada y
+  // terminaba con dos abiertas y la cuadrilla repartida entre las dos.
+  const yaResponsable = await prisma.jornadaAsistencia.findFirst({
+    where: {
+      ubicacionId: body.ubicacionId,
+      fecha,
+      activa: true,
+      supervisorId: { not: session.user.id },
+      OR: [
+        { registroHorasCampo: { supervisorId: session.user.id } },
+        { jornadas: { some: { supervisorId: session.user.id } } },
+      ],
+    },
+    include: { proyecto: { select: { id: true, codigo: true, nombre: true } },
+               supervisor: { select: { name: true } } },
+  })
+  if (yaResponsable) {
+    return NextResponse.json({
+      ...yaResponsable,
+      yaEraResponsable: true,
+      abiertaPor: yaResponsable.supervisor?.name ?? null,
+      otrasActivas: await otrasActivasEnLaSede(yaResponsable.id, body.ubicacionId, fecha),
+    })
+  }
+
   // Buscar jornada existente del día para esta ubicación
   const existente = await prisma.jornadaAsistencia.findUnique({
     where: {

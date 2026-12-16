@@ -30,7 +30,14 @@ export async function GET() {
         },
       },
       proyecto: { select: { codigo: true, nombre: true } },
-      supervisor: { select: { name: true } },
+      // Quien abrió la asistencia y es dueño del QR. No siempre es quien está
+      // en obra: se puede abrir desde la oficina y asignarle otro responsable.
+      supervisor: { select: { id: true, name: true } },
+      // El responsable de la jornada de trabajo: ese sí está en obra, y es a
+      // quien hay que pedirle el QR. Mostrar al creador hizo que un supervisor
+      // viera su asistencia a nombre de otro, la tomara por una prueba y
+      // abriera una segunda en paralelo.
+      registroHorasCampo: { select: { supervisor: { select: { id: true, name: true } } } },
       // Todos los proyectos del día bajo esta asistencia, no solo aquel con el
       // que se abrió: quien va a marcar tiene que ver que la cuadrilla toca dos.
       jornadas: {
@@ -41,8 +48,11 @@ export async function GET() {
   })
 
   return NextResponse.json(
-    jornadas.map(({ jornadas: delDia, ...j }) => ({
+    jornadas.map(({ jornadas: delDia, registroHorasCampo, ...j }) => ({
       ...j,
+      // El responsable manda; el creador solo aparece si es otra persona.
+      responsable: registroHorasCampo?.supervisor ?? j.supervisor,
+      creador: j.supervisor,
       proyectos: [
         ...new Map(
           delDia

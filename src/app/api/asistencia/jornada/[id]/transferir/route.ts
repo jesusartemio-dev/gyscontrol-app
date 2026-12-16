@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import { puedeOperarAsistencia } from '@/lib/services/permisosAsistencia'
 import crypto from 'crypto'
 
 const ROLES_ADMIN = ['admin', 'gestor', 'coordinador']
@@ -33,7 +34,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     return NextResponse.json({ error: 'Asistencia no encontrada' }, { status: 404 })
   }
 
-  const esDueno = jornada.supervisorId === session.user.id
+  const esDueno = await puedeOperarAsistencia(jornada.id, session.user.id)
   const esAdmin = tieneRol(session, ROLES_ADMIN)
   if (!esDueno && !esAdmin) {
     return NextResponse.json({ error: 'No puedes transferir esta asistencia' }, { status: 403 })

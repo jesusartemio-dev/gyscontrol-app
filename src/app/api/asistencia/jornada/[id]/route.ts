@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import { puedeOperarAsistencia } from '@/lib/services/permisosAsistencia'
 import crypto from 'crypto'
 
 // Roles con permiso para eliminar CUALQUIER asistencia (incluidas pasadas/cerradas).
@@ -32,7 +33,7 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
     return NextResponse.json({ error: 'Asistencia no encontrada' }, { status: 404 })
   }
 
-  const esDueno = jornada.supervisorId === session.user.id
+  const esDueno = await puedeOperarAsistencia(jornada.id, session.user.id)
   const esAdmin = tieneRol(session, ROLES_ADMIN)
   if (!esAdmin) {
     if (!esDueno) {

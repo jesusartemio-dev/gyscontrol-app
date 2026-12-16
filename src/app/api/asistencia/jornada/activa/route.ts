@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import { esMiAsistencia } from '@/lib/services/permisosAsistencia'
 
 // Devuelve la jornada activa más reciente del supervisor (si existe).
 // Busca en las últimas 36h para cubrir turnos nocturnos que cruzan la medianoche
@@ -13,7 +14,9 @@ export async function GET() {
   const hace36h = new Date(Date.now() - 36 * 60 * 60 * 1000)
 
   const jornada = await prisma.jornadaAsistencia.findFirst({
-    where: { supervisorId: session.user.id, iniciadaEn: { gte: hace36h }, activa: true },
+    // También la que abrió otro y le asignó a esta persona como responsable:
+    // si no la ve, cree que no existe y abre una segunda en paralelo.
+    where: { ...esMiAsistencia(session.user.id), iniciadaEn: { gte: hace36h }, activa: true },
     orderBy: { iniciadaEn: 'desc' },
     include: { ubicacion: true },
   })
