@@ -12,9 +12,16 @@ export async function POST(req: Request) {
   }
 
   const body = await req.json()
-  if (!body.ubicacionId || body.latitud == null || body.longitud == null) {
-    return NextResponse.json({ message: 'Datos incompletos' }, { status: 400 })
+  if (!body.ubicacionId) {
+    return NextResponse.json({ message: 'Falta la ubicación' }, { status: 400 })
   }
+
+  // El GPS del que abre NO es requisito: si lo fuera, la cuadrilla que llega a
+  // las 7:00 no puede marcar hasta que aparezca el supervisor, y todos quedan
+  // tarde por culpa de uno. Quien abre deja el QR listo desde donde esté; el
+  // GPS que sí se valida es el de cada persona al marcar.
+  const latitudInicio = body.latitud != null ? parseFloat(body.latitud) : null
+  const longitudInicio = body.longitud != null ? parseFloat(body.longitud) : null
 
   // Fecha de trabajo = "hoy" en zona Lima (UTC-5), fijada al mediodía UTC para
   // evitar el desfase de un día al mostrarla (un DateTime a medianoche UTC se ve
@@ -96,8 +103,8 @@ export async function POST(req: Request) {
         proyectoId: proyectoId || null,
         fecha,
         qrSecret: generarSecret(),
-        latitudInicio: parseFloat(body.latitud),
-        longitudInicio: parseFloat(body.longitud),
+        latitudInicio,
+        longitudInicio,
         activa: true,
       },
     })

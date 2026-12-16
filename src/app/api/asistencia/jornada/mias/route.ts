@@ -2,17 +2,36 @@ import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import { tieneRol } from '@/lib/auth/roles'
+import type { Prisma } from '@prisma/client'
+
+/** Quienes pueden ver y borrar las asistencias de todos, no solo las suyas. */
+const ROLES_ADMIN = ['admin', 'gerente']
 
 // GET /api/asistencia/jornada/mias — historial de asistencias de campo creadas
 // por el usuario (las últimas 60), con conteo de marcajes, para gestionarlas.
-export async function GET() {
+//
+// ?todas=1 (admin/gerente): las de todos. El DELETE ya deja a un admin borrar
+// cualquiera, pero sin esto no tenía dónde verla: una asistencia de prueba
+// abierta por otra persona quedaba sin forma de llegar a ella.
+export async function GET(req: Request) {
   const session = await getServerSession(authOptions)
   if (!session?.user?.id) {
     return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
   }
 
+  const todas = new URL(req.url).searchParams.get('todas') === '1'
+  const esAdmin = tieneRol(session, ROLES_ADMIN)
+  if (todas && !esAdmin) {
+    return NextResponse.json({ error: 'Solo un administrador ve las asistencias de todos' }, { status: 403 })
+  }
+
+  const where: Prisma.JornadaAsistenciaWhereInput = todas
+    ? {}
+    : { supervisorId: session.user.id }
+
   const jornadas = await prisma.jornadaAsistencia.findMany({
-    where: { supervisorId: session.user.id },
+    where,
     orderBy: { iniciadaEn: 'desc' },
     take: 60,
     select: {
@@ -21,6 +40,8 @@ export async function GET() {
       activa: true,
       iniciadaEn: true,
       cerradaEn: true,
+      supervisorId: true,
+      supervisor: { select: { name: true, email: true } },
       ubicacion: { select: { nombre: true } },
       proyecto: { select: { codigo: true, nombre: true } },
       _count: { select: { asistencias: true } },
@@ -38,6 +59,9 @@ export async function GET() {
       proyectoCodigo: j.proyecto?.codigo ?? null,
       proyectoNombre: j.proyecto?.nombre ?? null,
       marcajes: j._count.asistencias,
+      // Para distinguir en la vista de admin de quién es cada una.
+      esMia: j.supervisorId === session.user.id,
+      supervisor: j.supervisor?.name ?? j.supervisor?.email ?? '—',
     })),
   )
 }

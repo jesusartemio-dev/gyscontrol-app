@@ -21,6 +21,7 @@ import {
   Briefcase,
   Info,
   Users,
+  UserX,
   ChevronDown,
   ChevronUp,
   RefreshCw,
@@ -28,6 +29,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { formatearTardanza } from '@/lib/utils/formatTardanza'
+import { agruparPorPersona, horaLima } from '@/lib/utils/marcajesPorPersona'
 
 // Leaflet usa window/document en su inicialización. Lo cargamos client-side
 // para evitar SSR errors y para que su bundle no pese en el primer render.
@@ -97,7 +99,8 @@ interface MarcajeCampo {
 }
 
 export default function MarcarPage() {
-  const { status } = useSession()
+  const { data: session, status } = useSession()
+  const miId = session?.user?.id ?? ''
   const geo = useGeolocation()
   const [tipoSel, setTipoSel] = useState<TipoBotón | null>(null)
   const [scannerOpen, setScannerOpen] = useState(false)
@@ -105,7 +108,7 @@ export default function MarcarPage() {
   const [modoHoy, setModoHoy] = useState<ModoHoy | null>(null)
   const [jornadasCampo, setJornadasCampo] = useState<JornadaCampo[]>([])
   const [marcajesPorJornada, setMarcajesPorJornada] = useState<Record<string, MarcajeCampo[]>>({})
-  const [expandidaId, setExpandidaId] = useState<string | null>(null)
+  const [expandidas, setExpandidas] = useState<Set<string>>(new Set())
   const [cargandoMarcajes, setCargandoMarcajes] = useState<string | null>(null)
   const [permisoGps, setPermisoGps] = useState<'prompt' | 'granted' | 'denied' | 'unknown'>('unknown')
   const [dialogGpsBloqueado, setDialogGpsBloqueado] = useState(false)
@@ -153,12 +156,12 @@ export default function MarcarPage() {
   }
 
   const toggleMarcajes = (jornadaId: string) => {
-    if (expandidaId === jornadaId) {
-      setExpandidaId(null)
-    } else {
-      setExpandidaId(jornadaId)
-      cargarMarcajes(jornadaId) // refrescar al abrir para ver datos al día
-    }
+    setExpandidas(prev => {
+      const next = new Set(prev)
+      if (next.has(jornadaId)) next.delete(jornadaId)
+      else { next.add(jornadaId); cargarMarcajes(jornadaId) }
+      return next
+    })
   }
 
   useEffect(() => {
@@ -172,7 +175,13 @@ export default function MarcarPage() {
 
     fetch('/api/asistencia/jornada/activas')
       .then(r => r.ok ? r.json() : [])
-      .then(setJornadasCampo)
+      .then((js: JornadaCampo[]) => {
+        setJornadasCampo(js)
+        // Los marcajes se cargan solos: el conteo y el "ya marcaste aquí" tienen
+        // que verse sin tocar nada. Esperar a que alguien despliegue la ficha fue
+        // justo lo que hizo que se marcara en la asistencia equivocada.
+        js.forEach(j => cargarMarcajes(j.id))
+      })
       .catch(() => {})
 
     // Consultar el estado del permiso de geolocalización para detectar de antemano
@@ -410,12 +419,17 @@ export default function MarcarPage() {
         <div className="mb-3 space-y-2">
           {jornadasCampo.map(j => {
             const marcajes = marcajesPorJornada[j.id] || []
-            const expandida = expandidaId === j.id
+            const expandida = expandidas.has(j.id)
             const cargando = cargandoMarcajes === j.id
-            // Personas distintas, no marcajes: cada persona deja ingreso y
-            // salida, así que contar filas decía "4 personas han marcado"
-            // cuando era una sola persona en dos días.
-            const personas = new Set(marcajes.map(m => m.userId)).size
+            const cargado = j.id in marcajesPorJornada
+            // Una fila por persona con su ingreso y su salida. La lista cruda
+            // repetía a quien marcó dos veces y no dejaba ver quién sigue dentro.
+            const filas = agruparPorPersona(marcajes)
+            const personas = filas.length
+            const dentro = filas.filter(f => f.dentro).length
+            // Lo único que el trabajador necesita saber de un vistazo: si está
+            // o no en ESTA asistencia. Sin esto se marca en la equivocada.
+            const yo = filas.find(f => f.userId === miId) ?? null
             // Una sesión abierta sigue listándose hasta 36 h, así que la de
             // ayer convive con la de hoy. Sin avisarlo, el trabajador lee los
             // marcajes de ayer creyendo que son los suyos de hoy.
@@ -499,21 +513,76 @@ export default function MarcarPage() {
                         </p>
                       )
                     })()}
+                    {/* Mi estado en ESTA asistencia, antes que nada. Alejandro
+                        marcó su salida en la asistencia equivocada porque nada
+                        en pantalla decía que no había entrado en esta. */}
+                    {cargado && (
+                      <div
+                        className={`mt-2 flex items-start gap-1.5 rounded-md px-2 py-1.5 text-[11px] font-medium ${
+                          !yo
+                            ? 'bg-slate-100 text-slate-700'
+                            : yo.soloSalida
+                              ? 'bg-red-100 text-red-800'
+                              : yo.salida
+                                ? 'bg-slate-200 text-slate-800'
+                                : 'bg-emerald-100 text-emerald-800'
+                        }`}
+                      >
+                        {!yo ? (
+                          <>
+                            <UserX className="mt-px h-3.5 w-3.5 shrink-0" />
+                            <span>No has marcado en esta asistencia.</span>
+                          </>
+                        ) : yo.soloSalida ? (
+                          <>
+                            <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" />
+                            <span>
+                              Marcaste salida aquí ({horaLima(yo.salida!.fechaHora)}) pero
+                              nunca entraste en esta asistencia. Puede que tu ingreso esté en otra.
+                            </span>
+                          </>
+                        ) : yo.salida ? (
+                          <>
+                            <CheckCircle2 className="mt-px h-3.5 w-3.5 shrink-0" />
+                            <span>
+                              Tu día aquí: entraste {horaLima(yo.ingreso!.fechaHora)} y
+                              saliste {horaLima(yo.salida.fechaHora)}.
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <CheckCircle2 className="mt-px h-3.5 w-3.5 shrink-0" />
+                            <span>
+                              Estás dentro desde las {horaLima(yo.ingreso!.fechaHora)}. Te
+                              falta marcar la salida.
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    )}
+                    {/* Botón de verdad, ancho y alto de dedo: como enlace de texto
+                        nadie lo veía en el celular. */}
                     <button
                       type="button"
                       onClick={() => toggleMarcajes(j.id)}
-                      className="mt-1.5 inline-flex items-center gap-1 font-medium text-blue-700 hover:text-blue-900 hover:underline"
+                      className="mt-2 flex w-full items-center justify-between gap-2 rounded-md border border-blue-300 bg-white px-3 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-100"
                     >
-                      <Users className="h-3.5 w-3.5" />
-                      {j.id in marcajesPorJornada
-                        ? `${personas} ${personas === 1 ? 'persona ha marcado' : 'personas han marcado'}` +
-                          ` · ${marcajes.length} ${marcajes.length === 1 ? 'marcaje' : 'marcajes'}`
-                        : 'Ver quién ha marcado'}
-                      {expandida ? (
-                        <ChevronUp className="h-3.5 w-3.5" />
-                      ) : (
-                        <ChevronDown className="h-3.5 w-3.5" />
-                      )}
+                      <span className="flex items-center gap-1.5">
+                        <Users className="h-4 w-4" />
+                        {cargando && !cargado
+                          ? 'Cargando…'
+                          : cargado
+                            ? `${personas} ${personas === 1 ? 'persona' : 'personas'}${dentro > 0 ? ` · ${dentro} dentro` : ''}`
+                            : 'Ver quién ha marcado'}
+                      </span>
+                      <span className="flex items-center gap-1 font-normal text-blue-600">
+                        {expandida ? 'Ocultar' : 'Ver lista'}
+                        {expandida ? (
+                          <ChevronUp className="h-4 w-4" />
+                        ) : (
+                          <ChevronDown className="h-4 w-4" />
+                        )}
+                      </span>
                     </button>
 
                     {puedeMarcarAqui && (
@@ -565,51 +634,69 @@ export default function MarcarPage() {
                       <p className="flex items-center gap-1 py-2 text-blue-700">
                         <Loader2 className="h-3.5 w-3.5 animate-spin" /> Cargando marcajes…
                       </p>
-                    ) : marcajes.length === 0 ? (
+                    ) : filas.length === 0 ? (
                       <p className="py-2 text-blue-700">Aún nadie ha marcado en esta asistencia.</p>
                     ) : (
                       <ul className="space-y-1.5">
-                        {marcajes.map(m => (
-                          <li
-                            key={m.id}
-                            className="flex items-center justify-between gap-2 rounded-md bg-white/70 px-2 py-1.5"
-                          >
-                            <div className="min-w-0">
-                              <p className="truncate font-medium text-blue-900">
-                                {m.user.name || m.user.email}
-                              </p>
-                              <p className="text-blue-700">
-                                {new Date(m.fechaHora).toLocaleTimeString('es-PE', {
-                                  hour: '2-digit',
-                                  minute: '2-digit',
-                                })}{' '}
-                                — {m.tipo}
-                                {m.distanciaMetros != null && !m.dentroGeofence && (
-                                  <span className="text-red-600"> · fuera de sede</span>
+                        {filas.map(f => {
+                          const soyYo = f.userId === miId
+                          return (
+                            <li
+                              key={f.userId}
+                              className={`rounded-md px-2 py-1.5 ${soyYo ? 'bg-blue-100 ring-1 ring-blue-400' : 'bg-white/70'}`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <p className="min-w-0 truncate font-medium text-blue-900">
+                                  {f.nombre}
+                                  {soyYo && <span className="ml-1 font-normal text-blue-700">(tú)</span>}
+                                </p>
+                                {f.dentro ? (
+                                  <Badge variant="outline" className="h-5 shrink-0 bg-emerald-100 text-emerald-700">
+                                    dentro
+                                  </Badge>
+                                ) : f.soloSalida ? (
+                                  <Badge variant="outline" className="h-5 shrink-0 bg-red-100 text-red-700">
+                                    sin ingreso
+                                  </Badge>
+                                ) : (
+                                  <Badge variant="outline" className="h-5 shrink-0 bg-slate-200 text-slate-700">
+                                    salió
+                                  </Badge>
                                 )}
-                              </p>
-                            </div>
-                            <div className="flex shrink-0 flex-col items-end gap-0.5">
-                              <Badge
-                                variant="outline"
-                                className={`h-5 ${
-                                  m.estado === 'a_tiempo'
-                                    ? 'bg-emerald-100 text-emerald-700'
-                                    : m.estado === 'tarde'
-                                    ? 'bg-amber-100 text-amber-700'
-                                    : m.estado === 'muy_tarde'
-                                    ? 'bg-red-100 text-red-700'
-                                    : 'bg-orange-100 text-orange-700'
-                                }`}
-                              >
-                                {m.estado.replace('_', ' ')}
-                              </Badge>
-                              {m.minutosTarde > 0 && (
-                                <span className="text-red-600">+{formatearTardanza(m.minutosTarde)}</span>
-                              )}
-                            </div>
-                          </li>
-                        ))}
+                              </div>
+                              {/* Ingreso y salida juntos: antes había que leer dos
+                                  filas sueltas y adivinar cuál era cuál. */}
+                              <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-blue-700">
+                                <span className="inline-flex items-center gap-1">
+                                  <LogIn className="h-3 w-3" />
+                                  {f.ingreso ? horaLima(f.ingreso.fechaHora) : '—'}
+                                  {f.ingreso && f.ingreso.minutosTarde > 0 && (
+                                    <span className="text-red-600">
+                                      +{formatearTardanza(f.ingreso.minutosTarde)}
+                                    </span>
+                                  )}
+                                  {f.ingreso && f.ingreso.estado !== 'a_tiempo' && (
+                                    <span className="text-red-600">
+                                      ({f.ingreso.estado.replace('_', ' ')})
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="inline-flex items-center gap-1">
+                                  <LogOut className="h-3 w-3" />
+                                  {f.salida ? horaLima(f.salida.fechaHora) : '—'}
+                                </span>
+                                {[f.ingreso, f.salida].some(m => m && m.distanciaMetros != null && !m.dentroGeofence) && (
+                                  <span className="text-red-600">· fuera de sede</span>
+                                )}
+                                {f.repetidos.length > 0 && (
+                                  <span className="text-blue-500">
+                                    · {f.repetidos.length} marcaje{f.repetidos.length === 1 ? '' : 's'} repetido{f.repetidos.length === 1 ? '' : 's'}
+                                  </span>
+                                )}
+                              </div>
+                            </li>
+                          )
+                        })}
                       </ul>
                     )}
                   </div>

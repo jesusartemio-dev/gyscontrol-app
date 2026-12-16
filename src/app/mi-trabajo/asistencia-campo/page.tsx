@@ -19,6 +19,7 @@ import { Loader2, MapPin, Play, StopCircle, Users, Wifi, LogIn, LogOut, CheckCir
 import QRCode from 'qrcode'
 import { useGeolocation } from '@/lib/hooks/useGeolocation'
 import { formatearTardanza } from '@/lib/utils/formatTardanza'
+import { agruparPorPersona, horaLima } from '@/lib/utils/marcajesPorPersona'
 import { getDeviceInfo } from '@/lib/utils/deviceFingerprint'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -135,8 +136,15 @@ export default function AsistenciaCampoPage() {
   const [responsableExtraSel, setResponsableExtraSel] = useState('')
   const [agregandoProyecto, setAgregandoProyecto] = useState(false)
 
-  type HistorialItem = { id: string; fecha: string; activa: boolean; ubicacion: string; proyectoCodigo: string | null; marcajes: number }
+  type HistorialItem = {
+    id: string; fecha: string; activa: boolean; ubicacion: string
+    proyectoCodigo: string | null; marcajes: number
+    esMia: boolean; supervisor: string
+  }
   const [historial, setHistorial] = useState<HistorialItem[]>([])
+  // Un admin tiene que poder llegar a la asistencia de otro para borrarla: una
+  // prueba abierta por otra persona no tenía dónde verse.
+  const [verTodas, setVerTodas] = useState(false)
   const [eliminarObjetivo, setEliminarObjetivo] = useState<HistorialItem | null>(null)
   const [eliminando, setEliminando] = useState(false)
 
@@ -167,8 +175,8 @@ export default function AsistenciaCampoPage() {
     cargarHistorial()
   }, [status])
 
-  function cargarHistorial() {
-    fetch('/api/asistencia/jornada/mias')
+  function cargarHistorial(todas = verTodas) {
+    fetch(`/api/asistencia/jornada/mias${todas ? '?todas=1' : ''}`)
       .then(r => (r.ok ? r.json() : []))
       .then(setHistorial)
       .catch(() => {})
@@ -265,11 +273,10 @@ export default function AsistenciaCampoPage() {
       toast.error('Selecciona una ubicación')
       return
     }
+    // El GPS no bloquea: si lo exigimos, nadie puede dejar el QR listo desde la
+    // oficina y la cuadrilla que llega temprano marca tarde esperando. Se pide
+    // igual porque, cuando lo hay, queda como evidencia de dónde se abrió.
     const coords = geo.coords || (await geo.solicitar())
-    if (!coords) {
-      toast.error('Se requiere GPS para abrir la asistencia de campo')
-      return
-    }
     setLoading(true)
     try {
       const r = await fetch('/api/asistencia/jornada/iniciar', {
@@ -277,8 +284,8 @@ export default function AsistenciaCampoPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ubicacionId: ubicacionSel,
-          latitud: coords.latitud,
-          longitud: coords.longitud,
+          latitud: coords?.latitud,
+          longitud: coords?.longitud,
           proyectoId: proyectoSel || undefined,
           responsableId: proyectoSel ? (responsableSel || undefined) : undefined,
         }),
@@ -648,7 +655,14 @@ export default function AsistenciaCampoPage() {
               <MapPin className="mr-1 inline h-3 w-3" />
               {geo.coords
                 ? `GPS listo (±${Math.round(geo.coords.precision)}m)`
-                : 'Se solicitará GPS al abrir'}
+                : 'Sin GPS — puedes abrirla igual'}
+            </p>
+            {/* Lo que se abre es el QR, no la asistencia de nadie. Decirlo evita
+                que el supervisor espere a estar en obra para dejarlo listo. */}
+            <p className="rounded-md bg-blue-50 px-3 py-2 text-xs text-blue-800">
+              No hace falta que estés en la zona para abrirla. Déjala lista antes y
+              tu cuadrilla marca a la hora que llega, sin esperarte. El GPS sí se
+              valida a cada persona cuando marca.
             </p>
             <Button
               className="w-full"
@@ -840,46 +854,61 @@ export default function AsistenciaCampoPage() {
                 </p>
               ) : (
                 <ul className="space-y-2">
-                  {asistencias.map(a => (
+                  {/* Una fila por persona con su ingreso y su salida. Antes era un
+                      marcaje por fila: quien entró y salió salía dos veces, y no
+                      se podía ver de un vistazo quién sigue en obra. */}
+                  {agruparPorPersona(asistencias).map(f => (
                     <li
-                      key={a.id}
-                      className="flex items-center justify-between rounded-md border p-2"
+                      key={f.userId}
+                      className={`rounded-md border p-2 ${f.dentro ? 'border-emerald-300 bg-emerald-50/50' : ''}`}
                     >
-                      <div>
-                        <p className="text-sm font-medium">{a.user.name || a.user.email}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {new Date(a.fechaHora).toLocaleTimeString('es-PE')} — {a.tipo}
-                          {a.dispositivo && (
-                            <> · {a.dispositivo.modelo || a.dispositivo.plataforma}</>
-                          )}
-                        </p>
-                        {a.distanciaMetros != null && (
-                          <p className={`text-xs font-medium ${a.dentroGeofence ? 'text-emerald-600' : 'text-red-600'}`}>
-                            <MapPin className="mr-0.5 inline h-3 w-3" />
-                            {a.distanciaMetros < 1000
-                              ? `${Math.round(a.distanciaMetros)}m`
-                              : `${(a.distanciaMetros / 1000).toFixed(2)}km`}
-                            {!a.dentroGeofence && ' fuera de sede'}
-                          </p>
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="min-w-0 truncate text-sm font-medium">{f.nombre}</p>
+                        {f.dentro ? (
+                          <Badge variant="outline" className="shrink-0 bg-emerald-100 text-emerald-700">
+                            dentro
+                          </Badge>
+                        ) : f.soloSalida ? (
+                          <Badge variant="outline" className="shrink-0 bg-red-100 text-red-700">
+                            sin ingreso
+                          </Badge>
+                        ) : (
+                          <Badge variant="outline" className="shrink-0 bg-slate-200 text-slate-700">
+                            salió
+                          </Badge>
                         )}
                       </div>
-                      <div className="flex flex-col items-end gap-1">
-                        <Badge
-                          variant="outline"
-                          className={
-                            a.estado === 'a_tiempo'
-                              ? 'bg-emerald-100 text-emerald-700'
-                              : a.estado === 'tarde'
-                              ? 'bg-amber-100 text-amber-700'
-                              : a.estado === 'muy_tarde'
-                              ? 'bg-red-100 text-red-700'
-                              : 'bg-orange-100 text-orange-700'
-                          }
-                        >
-                          {a.estado.replace('_', ' ')}
-                        </Badge>
-                        {a.minutosTarde > 0 && (
-                          <span className="text-xs text-red-600">+{formatearTardanza(a.minutosTarde)}</span>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                        <span className="inline-flex items-center gap-1">
+                          <LogIn className="h-3 w-3" />
+                          {f.ingreso ? horaLima(f.ingreso.fechaHora) : '—'}
+                          {f.ingreso && f.ingreso.minutosTarde > 0 && (
+                            <span className="text-red-600">+{formatearTardanza(f.ingreso.minutosTarde)}</span>
+                          )}
+                          {f.ingreso && f.ingreso.estado !== 'a_tiempo' && (
+                            <span className="text-red-600">({f.ingreso.estado.replace('_', ' ')})</span>
+                          )}
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <LogOut className="h-3 w-3" />
+                          {f.salida ? horaLima(f.salida.fechaHora) : '—'}
+                        </span>
+                        {[f.ingreso, f.salida].map(m =>
+                          m && m.distanciaMetros != null ? (
+                            <span
+                              key={m.id}
+                              className={`inline-flex items-center font-medium ${m.dentroGeofence ? 'text-emerald-600' : 'text-red-600'}`}
+                            >
+                              <MapPin className="mr-0.5 h-3 w-3" />
+                              {m.distanciaMetros < 1000
+                                ? `${Math.round(m.distanciaMetros)}m`
+                                : `${(m.distanciaMetros / 1000).toFixed(2)}km`}
+                              {!m.dentroGeofence && ' fuera'}
+                            </span>
+                          ) : null,
+                        )}
+                        {f.repetidos.length > 0 && (
+                          <span>· {f.repetidos.length} repetido{f.repetidos.length === 1 ? '' : 's'}</span>
                         )}
                       </div>
                     </li>
@@ -896,8 +925,20 @@ export default function AsistenciaCampoPage() {
       {historial.length > 0 && (
         <Card className="mt-6">
           <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Clock className="h-5 w-5" /> Mis asistencias
+            <CardTitle className="flex flex-wrap items-center justify-between gap-2 text-base">
+              <span className="flex items-center gap-2">
+                <Clock className="h-5 w-5" />
+                {verTodas ? 'Asistencias de todos' : 'Mis asistencias'}
+              </span>
+              {esAdmin && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => { const v = !verTodas; setVerTodas(v); cargarHistorial(v) }}
+                >
+                  {verTodas ? 'Ver solo las mías' : 'Ver las de todos'}
+                </Button>
+              )}
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -912,6 +953,9 @@ export default function AsistenciaCampoPage() {
                       )}
                     </p>
                     <p className="text-xs text-muted-foreground">
+                      {!h.esMia && (
+                        <span className="mr-1 font-medium text-foreground">{h.supervisor} ·</span>
+                      )}
                       {new Date(h.fecha).toLocaleDateString('es-PE', {
                         weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC',
                       })}
@@ -923,7 +967,7 @@ export default function AsistenciaCampoPage() {
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
-                    {h.activa && (
+                    {h.activa && (h.esMia || esAdmin) && (
                       <Button
                         variant="ghost"
                         size="sm"
@@ -936,7 +980,7 @@ export default function AsistenciaCampoPage() {
                         Cerrar
                       </Button>
                     )}
-                    {(esAdmin || h.activa) && (
+                    {(esAdmin || (h.esMia && h.activa)) && (
                       <Button
                         variant="ghost"
                         size="sm"
@@ -951,11 +995,11 @@ export default function AsistenciaCampoPage() {
                 </li>
               ))}
             </ul>
-            {!esAdmin && (
-              <p className="mt-3 text-[11px] text-muted-foreground">
-                Solo puedes eliminar tu asistencia <span className="font-medium">activa</span> (p. ej. si la abriste por error). Las asistencias pasadas las gestiona un administrador.
-              </p>
-            )}
+            <p className="mt-3 text-[11px] text-muted-foreground">
+              {esAdmin
+                ? 'Como administrador puedes eliminar cualquier asistencia, también las de otros y las ya cerradas (p. ej. una prueba).'
+                : 'Solo puedes eliminar tu asistencia activa (p. ej. si la abriste por error). Las asistencias pasadas las gestiona un administrador.'}
+            </p>
           </CardContent>
         </Card>
       )}

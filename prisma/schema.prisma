@@ -5458,8 +5458,10 @@ model JornadaAsistencia {
   registroHorasCampoId String?             @unique // jornada de trabajo creada automáticamente
   fecha                DateTime            @db.Date
   qrSecret             String
-  latitudInicio        Float
-  longitudInicio       Float
+  /// Dónde estaba quien abrió la asistencia. Null = la abrió a distancia (no
+  /// exigimos que esté en obra para dejar el QR listo antes de que llegue).
+  latitudInicio        Float?
+  longitudInicio       Float?
   activa               Boolean             @default(true)
   horaIngresoOverride  String?
   horaSalidaOverride   String?
