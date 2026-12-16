@@ -82,3 +82,29 @@ export function horaLima(iso: string): string {
     hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima',
   })
 }
+
+/**
+ * Lo que esta persona lleva en obra: de su ingreso a su salida, o a la hora
+ * actual si todavía no ha salido.
+ *
+ * Es el dato con el que se arma el reporte de dinero del día, así que el que
+ * sigue abierto se marca como tal (`enCurso`) en vez de pasar por cerrado.
+ * Devuelve null cuando no hay ingreso: sin hora de llegada no hay jornada que
+ * medir, y estimarla sería inventar si esa persona llegó tarde o no.
+ */
+export function duracion<T extends MarcajeBase>(
+  f: PersonaMarcada<T>,
+  ahora: Date = new Date(),
+): { texto: string; minutos: number; enCurso: boolean } | null {
+  if (!f.ingreso) return null
+  const desde = new Date(f.ingreso.fechaHora).getTime()
+  const hasta = f.salida ? new Date(f.salida.fechaHora).getTime() : ahora.getTime()
+  const minutos = Math.max(0, Math.round((hasta - desde) / 60000))
+  const h = Math.floor(minutos / 60)
+  const m = minutos % 60
+  return {
+    texto: h > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`,
+    minutos,
+    enCurso: !f.salida,
+  }
+}

@@ -29,7 +29,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { formatearTardanza } from '@/lib/utils/formatTardanza'
-import { agruparPorPersona, horaLima } from '@/lib/utils/marcajesPorPersona'
+import { agruparPorPersona, horaLima, duracion } from '@/lib/utils/marcajesPorPersona'
 
 // Leaflet usa window/document en su inicialización. Lo cargamos client-side
 // para evitar SSR errors y para que su bundle no pese en el primer render.
@@ -648,67 +648,81 @@ export default function MarcarPage() {
                     ) : filas.length === 0 ? (
                       <p className="py-2 text-blue-700">Aún nadie ha marcado en esta asistencia.</p>
                     ) : (
-                      <ul className="space-y-1.5">
-                        {filas.map(f => {
-                          const soyYo = f.userId === miId
-                          return (
-                            <li
-                              key={f.userId}
-                              className={`rounded-md px-2 py-1.5 ${soyYo ? 'bg-blue-100 ring-1 ring-blue-400' : 'bg-white/70'}`}
-                            >
-                              <div className="flex items-start justify-between gap-2">
-                                <p className="min-w-0 truncate font-medium text-blue-900">
-                                  {f.nombre}
-                                  {soyYo && <span className="ml-1 font-normal text-blue-700">(tú)</span>}
-                                </p>
-                                {f.dentro ? (
-                                  <Badge variant="outline" className="h-5 shrink-0 bg-emerald-100 text-emerald-700">
-                                    dentro
-                                  </Badge>
-                                ) : f.soloSalida ? (
-                                  <Badge variant="outline" className="h-5 shrink-0 bg-red-100 text-red-700">
-                                    sin ingreso
-                                  </Badge>
-                                ) : (
-                                  <Badge variant="outline" className="h-5 shrink-0 bg-slate-200 text-slate-700">
-                                    salió
-                                  </Badge>
-                                )}
-                              </div>
-                              {/* Ingreso y salida juntos: antes había que leer dos
-                                  filas sueltas y adivinar cuál era cuál. */}
-                              <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-blue-700">
-                                <span className="inline-flex items-center gap-1">
-                                  <LogIn className="h-3 w-3" />
-                                  {f.ingreso ? horaLima(f.ingreso.fechaHora) : '—'}
+                      <>
+                        {/* Lo primero que el supervisor necesita: a quién le falta
+                            cerrar. Con la lista sola había que contarlos a ojo. */}
+                        <p className="mb-1.5 flex flex-wrap items-center gap-x-2 text-[11px]">
+                          <span className="font-semibold text-blue-900">
+                            {filas.length} {filas.length === 1 ? 'persona' : 'personas'}
+                          </span>
+                          {dentro > 0 ? (
+                            <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-semibold text-emerald-800">
+                              {dentro} sin marcar salida
+                            </span>
+                          ) : (
+                            <span className="rounded bg-slate-200 px-1.5 py-0.5 text-slate-700">
+                              todos cerraron
+                            </span>
+                          )}
+                        </p>
+                        <div className="overflow-hidden rounded-md border border-blue-200 bg-white">
+                          <div className="grid grid-cols-[1fr_3.2rem_3.2rem_3.6rem] gap-1 border-b border-blue-200 bg-blue-100/70 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-blue-800">
+                            <span>Persona</span>
+                            <span className="text-center">Entró</span>
+                            <span className="text-center">Salió</span>
+                            <span className="text-center">Horas</span>
+                          </div>
+                          {filas.map(f => {
+                            const soyYo = f.userId === miId
+                            const d = duracion(f)
+                            return (
+                              <div
+                                key={f.userId}
+                                className={`grid grid-cols-[1fr_3.2rem_3.2rem_3.6rem] items-center gap-1 border-b border-blue-100 px-2 py-1.5 last:border-0 ${
+                                  soyYo ? 'bg-blue-50' : f.dentro ? 'bg-emerald-50/70' : ''
+                                }`}
+                              >
+                                <span className="min-w-0">
+                                  <span className="block truncate font-medium text-blue-900">
+                                    {f.nombre}
+                                    {soyYo && <span className="font-normal text-blue-600"> (tú)</span>}
+                                  </span>
                                   {f.ingreso && f.ingreso.minutosTarde > 0 && (
-                                    <span className="text-red-600">
-                                      +{formatearTardanza(f.ingreso.minutosTarde)}
+                                    <span className="block text-[10px] text-red-600">
+                                      {formatearTardanza(f.ingreso.minutosTarde)} tarde
                                     </span>
                                   )}
-                                  {f.ingreso && f.ingreso.estado !== 'a_tiempo' && (
-                                    <span className="text-red-600">
-                                      ({f.ingreso.estado.replace('_', ' ')})
+                                  {f.soloSalida && (
+                                    <span className="block text-[10px] font-medium text-red-600">
+                                      marcó salida sin haber entrado aquí
                                     </span>
                                   )}
                                 </span>
-                                <span className="inline-flex items-center gap-1">
-                                  <LogOut className="h-3 w-3" />
+                                <span className={`text-center font-mono ${f.ingreso ? 'text-blue-900' : 'text-red-500'}`}>
+                                  {f.ingreso ? horaLima(f.ingreso.fechaHora) : '—'}
+                                </span>
+                                <span className={`text-center font-mono ${f.salida ? 'text-blue-900' : 'text-emerald-700 font-bold'}`}>
                                   {f.salida ? horaLima(f.salida.fechaHora) : '—'}
                                 </span>
-                                {[f.ingreso, f.salida].some(m => m && m.distanciaMetros != null && !m.dentroGeofence) && (
-                                  <span className="text-red-600">· fuera de sede</span>
-                                )}
-                                {f.repetidos.length > 0 && (
-                                  <span className="text-blue-500">
-                                    · {f.repetidos.length} marcaje{f.repetidos.length === 1 ? '' : 's'} repetido{f.repetidos.length === 1 ? '' : 's'}
-                                  </span>
-                                )}
+                                <span className="text-center">
+                                  {d ? (
+                                    <>
+                                      <span className={`block font-mono font-semibold ${d.enCurso ? 'text-emerald-700' : 'text-blue-900'}`}>
+                                        {d.texto}
+                                      </span>
+                                      {d.enCurso && (
+                                        <span className="block text-[9px] uppercase text-emerald-700">en obra</span>
+                                      )}
+                                    </>
+                                  ) : (
+                                    <span className="text-red-500">—</span>
+                                  )}
+                                </span>
                               </div>
-                            </li>
-                          )
-                        })}
-                      </ul>
+                            )
+                          })}
+                        </div>
+                      </>
                     )}
                   </div>
                 )}
