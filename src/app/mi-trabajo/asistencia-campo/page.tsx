@@ -107,6 +107,7 @@ export default function AsistenciaCampoPage() {
   const deviceRef = useRef<Awaited<ReturnType<typeof getDeviceInfo>> | null>(null)
   const [loadingMiMarcaje, setLoadingMiMarcaje] = useState(false)
   const [miMarcaje, setMiMarcaje] = useState<{ ok: boolean; mensaje: string; estado?: string } | null>(null)
+  const [yaDentroDesde, setYaDentroDesde] = useState<string | null>(null)
   const [dialogHorario, setDialogHorario] = useState(false)
   const [horarioForm, setHorarioForm] = useState({ horaIngresoOverride: '', horaSalidaOverride: '', motivoOverride: '' })
   const [guardandoHorario, setGuardandoHorario] = useState(false)
@@ -510,7 +511,7 @@ export default function AsistenciaCampoPage() {
     }
   }
 
-  async function marcarPropio(tipo: 'ingreso' | 'salida') {
+  async function marcarPropio(tipo: 'ingreso' | 'salida', confirmarIngresoRepetido = false) {
     if (!jornada) return
     if (!deviceRef.current) deviceRef.current = await getDeviceInfo()
     setLoadingMiMarcaje(true)
@@ -529,10 +530,16 @@ export default function AsistenciaCampoPage() {
           longitud: coords?.longitud,
           precisionGps: coords?.precision,
           device: deviceRef.current,
+          confirmarIngresoRepetido,
         }),
       })
       const json = await res.json()
       if (!res.ok) {
+        // Ya está dentro: lo normal es que quisiera marcar su salida.
+        if (res.status === 409 && json.codigo === 'ya_tiene_ingreso') {
+          setYaDentroDesde(json.desde)
+          return
+        }
         setMiMarcaje({ ok: false, mensaje: json.message || 'Error al marcar' })
         toast.error(json.message || 'Error al marcar')
       } else {
@@ -1032,6 +1039,38 @@ export default function AsistenciaCampoPage() {
             <Button variant="destructive" onClick={eliminarAsistencia} disabled={eliminando}>
               {eliminando && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Eliminar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!yaDentroDesde} onOpenChange={v => !v && setYaDentroDesde(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+              Ya estás dentro desde las {yaDentroDesde}
+            </DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            Tienes un ingreso abierto y todavía no marcaste tu salida. Si te estás
+            retirando, marca tu salida. Un segundo ingreso dejaría tus horas del día
+            mal contadas.
+          </p>
+          <DialogFooter className="flex-col gap-2 sm:flex-row">
+            <Button variant="outline" onClick={() => setYaDentroDesde(null)}>Cancelar</Button>
+            <Button
+              variant="ghost"
+              onClick={() => { setYaDentroDesde(null); void marcarPropio('ingreso', true) }}
+            >
+              Marcar otro ingreso igual
+            </Button>
+            <Button
+              className="bg-blue-600 hover:bg-blue-700"
+              onClick={() => { setYaDentroDesde(null); void marcarPropio('salida') }}
+            >
+              <LogOut className="mr-2 h-4 w-4" />
+              Marcar salida
             </Button>
           </DialogFooter>
         </DialogContent>

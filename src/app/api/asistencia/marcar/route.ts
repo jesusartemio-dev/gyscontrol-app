@@ -27,6 +27,8 @@ interface MarcarBody {
    * evidencia fuerte — esto queda como `gps_directo`, no como `qr_supervisor`.
    */
   jornadaAsistenciaId?: string
+  /** El trabajador confirmó que de verdad quiere un segundo ingreso. */
+  confirmarIngresoRepetido?: boolean
   tipo: TipoMarcaje
   latitud?: number
   longitud?: number
@@ -400,6 +402,31 @@ export async function POST(req: Request) {
     }
   }
 
+  // Marcar "Ingreso" estando ya dentro es casi siempre un error: o se toca dos
+  // veces el botón, o se toca Ingreso al irse. Las dos cosas vienen pasando y
+  // había que repararlas después, en la base. Mejor no dejar que entren.
+  //
+  // No se bloquea una reentrada legítima: si después del ingreso ya marcó su
+  // salida, el contador queda en cero y puede volver a entrar.
+  if (body.tipo === 'ingreso' && !body.confirmarIngresoRepetido) {
+    const abierto = await ingresoSinCerrar(userId, jornadaAsistenciaId, fechaHora)
+    if (abierto) {
+      const desde = abierto.toLocaleTimeString('es-PE', {
+        hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima',
+      })
+      return NextResponse.json(
+        {
+          codigo: 'ya_tiene_ingreso',
+          desde,
+          message:
+            `Ya tienes un ingreso registrado desde las ${desde} y no has marcado tu salida. ` +
+            `Si te estás retirando, marca Salida.`,
+        },
+        { status: 409 },
+      )
+    }
+  }
+
   const asistencia = await prisma.asistencia.create({
     data: {
       userId,
@@ -497,4 +524,46 @@ export async function POST(req: Request) {
     lineas,
     hora: horaLima,
   })
+}
+
+/**
+ * Hora del ingreso que esta persona dejó abierto, si lo hay.
+ *
+ * Se mira dentro de la misma asistencia cuando el marcaje cuelga de una; si no,
+ * contra el día en hora Lima. Se cuentan ingresos y salidas en orden: cada salida
+ * cierra un ingreso, así que solo queda "abierto" quien de verdad está dentro.
+ */
+async function ingresoSinCerrar(
+  userId: string,
+  jornadaAsistenciaId: string | null,
+  fechaHora: Date,
+): Promise<Date | null> {
+  const where = jornadaAsistenciaId
+    ? { userId, jornadaAsistenciaId }
+    : (() => {
+        const diaLima = new Intl.DateTimeFormat('en-CA', {
+          timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit',
+        }).format(fechaHora)
+        return {
+          userId,
+          jornadaAsistenciaId: null,
+          fechaHora: {
+            gte: new Date(`${diaLima}T00:00:00-05:00`),
+            lte: new Date(`${diaLima}T23:59:59-05:00`),
+          },
+        }
+      })()
+
+  const marcajes = await prisma.asistencia.findMany({
+    where,
+    orderBy: { fechaHora: 'asc' },
+    select: { tipo: true, fechaHora: true },
+  })
+
+  let ultimoAbierto: Date | null = null
+  for (const m of marcajes) {
+    if (m.tipo === 'ingreso') ultimoAbierto = m.fechaHora
+    else if (m.tipo === 'salida') ultimoAbierto = null
+  }
+  return ultimoAbierto
 }

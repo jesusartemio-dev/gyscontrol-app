@@ -31,12 +31,36 @@ export async function GET(request: NextRequest) {
   const inicioDiaLima = new Date(`${fechaLima}T00:00:00-05:00`)
   const finDiaLima = new Date(`${fechaLima}T23:59:59-05:00`)
 
+  // Se barren también los días anteriores, no solo hoy.
+  //
+  // Mirando solo el día en que corre, una asistencia que quedaba incompleta ya
+  // no se recuperaba nunca: al día siguiente sus ingresos caían fuera del rango
+  // y se quedaba abierta para siempre. Así se acumularon trece desde abril, que
+  // le seguían saliendo al trabajador al ir a marcar. La ventana cubre vacaciones
+  // y feriados largos sin recorrer toda la historia en cada corrida.
+  const DIAS_ATRAS = 30
+  const inicioVentana = new Date(inicioDiaLima.getTime() - DIAS_ATRAS * 24 * 60 * 60 * 1000)
+
   try {
     // Ingresos del día
     const ingresos = await prisma.asistencia.findMany({
       where: {
         tipo: 'ingreso',
-        fechaHora: { gte: inicioDiaLima, lte: finDiaLima },
+        OR: [
+          // Asistencias de campo que siguen abiertas: aquí sí hace falta mirar
+          // atrás, porque son las que se quedaban colgadas para siempre. Lo ya
+          // cerrado no se vuelve a tocar.
+          {
+            jornadaAsistencia: { activa: true },
+            fechaHora: { gte: inicioVentana, lte: finDiaLima },
+          },
+          // Marcajes sueltos de oficina: no hay sesión que se quede abierta, así
+          // que se siguen cerrando solo los de hoy, como hasta ahora.
+          {
+            jornadaAsistenciaId: null,
+            fechaHora: { gte: inicioDiaLima, lte: finDiaLima },
+          },
+        ],
       },
       include: {
         ubicacion: true,
@@ -54,19 +78,31 @@ export async function GET(request: NextRequest) {
     const salidas = await prisma.asistencia.findMany({
       where: {
         tipo: 'salida',
-        fechaHora: { gte: inicioDiaLima, lte: finDiaLima },
+        fechaHora: { gte: inicioVentana, lte: finDiaLima },
       },
       select: { userId: true, jornadaAsistenciaId: true, fechaHora: true, banderas: true },
     })
     const SIN_JORNADA = '__sin_jornada__'
+
+    // Todo se agrupa por asistencia Y día. Al barrer 30 días hacia atrás, una
+    // misma asistencia puede abarcar varias fechas (turno noche que sigue al día
+    // siguiente); sin el día en la clave, las salidas de un día contarían como
+    // si fueran del otro.
+    const diaDe = (d: Date) =>
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit',
+      }).format(d)
+    const clave = (jornadaId: string | null, fecha: Date) =>
+      `${jornadaId ?? SIN_JORNADA}|${diaDe(fecha)}`
+
     const salidasPorJornada = new Map<string, Set<string>>()
     for (const s of salidas) {
-      const k = s.jornadaAsistenciaId ?? SIN_JORNADA
+      const k = clave(s.jornadaAsistenciaId, s.fechaHora)
       if (!salidasPorJornada.has(k)) salidasPorJornada.set(k, new Set())
       salidasPorJornada.get(k)!.add(s.userId)
     }
 
-    // A qué hora se fue realmente la cuadrilla de cada asistencia.
+    // A qué hora se fue realmente la cuadrilla, cada día.
     //
     // Antes se usaba la hora oficial de la sede. Eso le borra el sobretiempo a
     // quien no marcó: si el equipo trabajó hasta las 21:00, ponerle salida a las
@@ -78,25 +114,25 @@ export async function GET(request: NextRequest) {
     // las salidas que marcó una persona — las que puso este mismo cron otro día no
     // son evidencia de nada.
     const horaDeSalidaReal = new Map<string, Date>()
-    for (const [k, lista] of agruparSalidasReales(salidas)) {
+    for (const [k, lista] of agruparSalidasReales(salidas, clave)) {
       const ordenadas = lista.map(d => d.getTime()).sort((a, b) => a - b)
       horaDeSalidaReal.set(k, new Date(ordenadas[Math.floor(ordenadas.length / 2)]))
     }
 
-    // Una salida por persona y asistencia, no una por ingreso.
+    // Una salida por persona y día, no una por ingreso.
     //
-    // Hay quien toca "Ingreso" cuando se va, así que le quedan dos ingresos y
-    // ninguna salida. El cron recorría los ingresos sueltos y le creaba DOS
-    // salidas idénticas, inflando sus horas del día. Nos quedamos con el primer
-    // ingreso, que es el real; el de la tarde es la salida mal marcada.
+    // Hay quien toca "Ingreso" cuando se va. Le quedan dos ingresos y ninguna
+    // salida, y el cron recorría los ingresos sueltos: le creaba DOS salidas
+    // idénticas, inflando sus horas del día. Nos quedamos con el primer ingreso,
+    // que es el real; el de la tarde es la salida mal marcada.
     const porPersona = new Map<string, (typeof ingresos)[number]>()
     const ingresosPorPersona = new Map<string, Date[]>()
     for (const i of ingresos) {
-      const k = `${i.jornadaAsistenciaId ?? SIN_JORNADA}|${i.userId}`
+      const k = `${clave(i.jornadaAsistenciaId, i.fechaHora)}|${i.userId}`
       const todos = ingresosPorPersona.get(k)
       if (todos) todos.push(i.fechaHora)
       else ingresosPorPersona.set(k, [i.fechaHora])
-      if (salidasPorJornada.get(i.jornadaAsistenciaId ?? SIN_JORNADA)?.has(i.userId)) continue
+      if (salidasPorJornada.get(clave(i.jornadaAsistenciaId, i.fechaHora))?.has(i.userId)) continue
       const previo = porPersona.get(k)
       if (!previo || i.fechaHora < previo.fechaHora) porPersona.set(k, i)
     }
@@ -145,13 +181,13 @@ export async function GET(request: NextRequest) {
         // 2. La salida de su cuadrilla, que es cuando terminó el trabajo ese día.
         // 3. La hora oficial de la sede, si no hay nada más.
         const suyos = ingresosPorPersona.get(
-          `${ingreso.jornadaAsistenciaId ?? SIN_JORNADA}|${ingreso.userId}`,
+          `${clave(ingreso.jornadaAsistenciaId, ingreso.fechaHora)}|${ingreso.userId}`,
         )
         const MIN_SEPARACION_MS = 4 * 60 * 60 * 1000
         const marcoAlIrse = suyos?.find(
           f => f.getTime() - ingreso.fechaHora.getTime() >= MIN_SEPARACION_MS,
         )
-        const deLaCuadrilla = horaDeSalidaReal.get(ingreso.jornadaAsistenciaId ?? SIN_JORNADA)
+        const deLaCuadrilla = horaDeSalidaReal.get(clave(ingreso.jornadaAsistenciaId, ingreso.fechaHora))
         const usaCuadrilla = !marcoAlIrse && !!deLaCuadrilla && deLaCuadrilla > ingreso.fechaHora
         const fechaHora = marcoAlIrse ?? (usaCuadrilla ? deLaCuadrilla! : fechaEsperada)
 
@@ -226,11 +262,12 @@ export async function GET(request: NextRequest) {
  */
 function agruparSalidasReales(
   salidas: Array<{ jornadaAsistenciaId: string | null; fechaHora: Date; banderas: string[] }>,
+  clave: (jornadaId: string | null, fecha: Date) => string,
 ): Map<string, Date[]> {
   const porJornada = new Map<string, Date[]>()
   for (const s of salidas) {
     if (s.banderas?.includes('auto_cierre')) continue
-    const k = s.jornadaAsistenciaId ?? '__sin_jornada__'
+    const k = clave(s.jornadaAsistenciaId, s.fechaHora)
     const lista = porJornada.get(k)
     if (lista) lista.push(s.fechaHora)
     else porJornada.set(k, [s.fechaHora])

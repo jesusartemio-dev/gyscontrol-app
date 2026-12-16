@@ -119,6 +119,9 @@ export default function MarcarPage() {
   }>(null)
   const [cargandoCercanas, setCargandoCercanas] = useState(false)
   const [dialogVisitaExterna, setDialogVisitaExterna] = useState(false)
+  const [dialogYaDentro, setDialogYaDentro] = useState<null | {
+    desde: string; jornadaAsistenciaId?: string
+  }>(null)
   const [visitaTipo, setVisitaTipo] = useState<TipoBotón>('ingreso')
   const [visitaLugar, setVisitaLugar] = useState('')
   const [ultimoResultado, setUltimoResultado] = useState<null | {
@@ -227,6 +230,7 @@ export default function MarcarPage() {
     qrPayload?: string,
     visitaExterna?: { lugar: string },
     jornadaAsistenciaId?: string,
+    confirmarIngresoRepetido?: boolean,
   ) {
     if (!deviceRef.current) deviceRef.current = await getDeviceInfo()
     setLoading(true)
@@ -244,6 +248,7 @@ export default function MarcarPage() {
           device: deviceRef.current,
           visitaExterna,
           jornadaAsistenciaId,
+          confirmarIngresoRepetido,
         }),
       })
       const json = await res.json()
@@ -251,6 +256,12 @@ export default function MarcarPage() {
         // Si el server detecta que está fuera de toda sede (oficial o remota),
         // abrimos el flujo de visita externa para que el trabajador describa
         // dónde está realmente — funciona para presenciales y remotos.
+        // Ya está dentro. Casi siempre quiso marcar su salida, así que se lo
+        // ofrecemos en vez de dejarle un segundo ingreso que luego hay que reparar.
+        if (res.status === 409 && json.codigo === 'ya_tiene_ingreso') {
+          setDialogYaDentro({ desde: json.desde, jornadaAsistenciaId })
+          return
+        }
         if (res.status === 409 && json.codigo === 'fuera_de_toda_sede') {
           setVisitaTipo(tipo)
           setVisitaLugar('')
@@ -1073,6 +1084,50 @@ export default function MarcarPage() {
             >
               {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Registrar visita
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!dialogYaDentro} onOpenChange={v => !v && setDialogYaDentro(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+              Ya estás dentro desde las {dialogYaDentro?.desde}
+            </DialogTitle>
+            <DialogDescription>
+              Tienes un ingreso abierto y todavía no marcaste tu salida. Si te estás
+              retirando, marca tu salida aquí. Un segundo ingreso dejaría tus horas
+              del día mal contadas.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="flex-col gap-2 sm:flex-row">
+            <Button variant="outline" onClick={() => setDialogYaDentro(null)} disabled={loading}>
+              Cancelar
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={loading}
+              onClick={() => {
+                const d = dialogYaDentro
+                setDialogYaDentro(null)
+                if (d) void enviarMarcaje('ingreso', undefined, undefined, d.jornadaAsistenciaId, true)
+              }}
+            >
+              Marcar otro ingreso igual
+            </Button>
+            <Button
+              className="bg-blue-600 hover:bg-blue-700"
+              disabled={loading}
+              onClick={() => {
+                const d = dialogYaDentro
+                setDialogYaDentro(null)
+                if (d) void enviarMarcaje('salida', undefined, undefined, d.jornadaAsistenciaId)
+              }}
+            >
+              <LogOut className="mr-2 h-4 w-4" />
+              Marcar salida
             </Button>
           </DialogFooter>
         </DialogContent>
