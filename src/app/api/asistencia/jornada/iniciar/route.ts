@@ -46,29 +46,33 @@ export async function POST(req: Request) {
     responsableId = body.responsableId
   }
 
-  // Si esta persona ya es responsable de una asistencia activa hoy en esta sede,
-  // se le devuelve esa en vez de abrirle otra. La clave única va por supervisor,
-  // así que a quien le asignaron la asistencia de otro no le chocaba nada y
-  // terminaba con dos abiertas y la cuadrilla repartida entre las dos.
-  const yaResponsable = await prisma.jornadaAsistencia.findFirst({
+  // Si esta persona ya es responsable de una asistencia activa hoy en esta sede
+  // PARA EL MISMO PROYECTO, se le devuelve esa en vez de abrirle otra: es el
+  // caso en que alguien se la dejó lista y, al no verla, abría una segunda y la
+  // cuadrilla quedaba repartida entre las dos.
+  //
+  // Dos proyectos distintos en la misma sede, con equipos y supervisores
+  // distintos, son dos asistencias legítimas y no se tocan.
+  const yaResponsable = proyectoId ? await prisma.jornadaAsistencia.findFirst({
     where: {
       ubicacionId: body.ubicacionId,
       fecha,
       activa: true,
       supervisorId: { not: session.user.id },
       OR: [
-        { registroHorasCampo: { supervisorId: session.user.id } },
-        { jornadas: { some: { supervisorId: session.user.id } } },
+        { registroHorasCampo: { supervisorId: session.user.id, proyectoId } },
+        { jornadas: { some: { supervisorId: session.user.id, proyectoId } } },
       ],
     },
     include: { proyecto: { select: { id: true, codigo: true, nombre: true } },
                supervisor: { select: { name: true } } },
-  })
+  }) : null
   if (yaResponsable) {
     return NextResponse.json({
       ...yaResponsable,
       yaEraResponsable: true,
       abiertaPor: yaResponsable.supervisor?.name ?? null,
+      proyectoRepetido: yaResponsable.proyecto?.codigo ?? null,
       otrasActivas: await otrasActivasEnLaSede(yaResponsable.id, body.ubicacionId, fecha),
     })
   }

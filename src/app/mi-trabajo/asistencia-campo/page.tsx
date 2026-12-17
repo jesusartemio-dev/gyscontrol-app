@@ -117,6 +117,12 @@ export default function AsistenciaCampoPage() {
   const [cerrandoId, setCerrandoId] = useState<string | null>(null)
   const [pendientesSalida, setPendientesSalida] = useState<PendienteSalida[]>([])
   const [horasSalida, setHorasSalida] = useState<Record<string, string>>({})
+  // Cambiar el responsable de UNA jornada del dia. Es distinto de transferir la
+  // asistencia: el QR puede seguir con el mismo, pero quien carga las horas de
+  // ese proyecto cambia. Reusa el endpoint de Mi Jornada.
+  const [jornadaAReasignar, setJornadaAReasignar] = useState<ProyectoDia | null>(null)
+  const [reasignarSel, setReasignarSel] = useState('')
+  const [reasignando, setReasignando] = useState(false)
   const [dialogTransferir, setDialogTransferir] = useState(false)
   const [transferSel, setTransferSel] = useState('')
   const [transfiriendo, setTransfiriendo] = useState(false)
@@ -416,6 +422,46 @@ export default function AsistenciaCampoPage() {
       toast.error('No se pudo agregar el proyecto')
     } finally {
       setAgregandoProyecto(false)
+    }
+  }
+
+  function abrirReasignar(p: ProyectoDia) {
+    setReasignarSel('')
+    setJornadaAReasignar(p)
+    const pid = p.proyecto?.id
+    fetch(`/api/asistencia/jornada/responsables${pid ? `?proyectoId=${pid}` : ''}`)
+      .then(r => (r.ok ? r.json() : { equipo: [], otros: [] }))
+      .then((d: { equipo: UsuarioOpt[]; otros: UsuarioOpt[] }) => {
+        setEquipoUsuarios(d.equipo ?? [])
+        setOtrosUsuarios(d.otros ?? [])
+      })
+      .catch(() => {})
+  }
+
+  async function reasignarJornada() {
+    if (!jornadaAReasignar || !reasignarSel) return
+    setReasignando(true)
+    try {
+      const r = await fetch(`/api/horas-hombre/jornada/${jornadaAReasignar.id}/reasignar`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ supervisorId: reasignarSel }),
+      })
+      const data = await r.json().catch(() => ({}))
+      if (!r.ok) {
+        toast.error(data.error || 'No se pudo cambiar el responsable')
+        return
+      }
+      toast.success(
+        `${jornadaAReasignar.proyecto?.codigo ?? 'La jornada'} ahora es de ` +
+        `${[...equipoUsuarios, ...otrosUsuarios].find(u => u.id === reasignarSel)?.name ?? 'esa persona'}.`,
+      )
+      setJornadaAReasignar(null)
+      if (jornada) cargarProyectosDia(jornada.id)
+    } catch {
+      toast.error('No se pudo cambiar el responsable')
+    } finally {
+      setReasignando(false)
     }
   }
 
@@ -762,12 +808,22 @@ export default function AsistenciaCampoPage() {
                       <li key={p.id} className="flex items-center justify-between gap-2 text-xs">
                         <span className="min-w-0">
                           <span className="font-mono font-medium">{p.proyecto?.codigo || '—'}</span>
-                          {p.supervisor && (
-                            <span className="text-muted-foreground"> · {p.supervisor.name || 'sin responsable'}</span>
-                          )}
+                          <span className="text-muted-foreground"> · {p.supervisor?.name || 'sin responsable'}</span>
                         </span>
-                        <span className="shrink-0 text-muted-foreground">
-                          {p.horas > 0 ? `${p.horas} HH` : 'sin horas'}
+                        <span className="flex shrink-0 items-center gap-1">
+                          <span className="text-muted-foreground">
+                            {p.horas > 0 ? `${p.horas} HH` : 'sin horas'}
+                          </span>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-6 px-1.5 text-[11px]"
+                            title="Pasar esta jornada a otro responsable"
+                            onClick={() => abrirReasignar(p)}
+                          >
+                            <Users className="mr-1 h-3 w-3" />
+                            Cambiar
+                          </Button>
                         </span>
                       </li>
                     ))}
@@ -1198,6 +1254,69 @@ export default function AsistenciaCampoPage() {
               </Button>
             </div>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Cambiar el responsable de una jornada del dia */}
+      <Dialog open={!!jornadaAReasignar} onOpenChange={v => !v && setJornadaAReasignar(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              Cambiar responsable de {jornadaAReasignar?.proyecto?.codigo ?? 'la jornada'}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <p className="text-xs text-muted-foreground">
+              Hoy es de{' '}
+              <span className="font-medium">
+                {jornadaAReasignar?.supervisor?.name ?? 'nadie'}
+              </span>. Quien la reciba la verá en su{' '}
+              <span className="font-medium">Mi Jornada</span> para cargar horas, tareas y
+              avance, y aparecerá como responsable en la pantalla de marcar. Los marcajes
+              de la gente no se mueven: la asistencia y el QR siguen igual.
+            </p>
+            <div>
+              <label className="mb-2 block text-sm font-medium">Nuevo responsable</label>
+              <Select value={reasignarSel} onValueChange={setReasignarSel}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Selecciona persona" />
+                </SelectTrigger>
+                <SelectContent>
+                  {equipoUsuarios.filter(u => u.id !== jornadaAReasignar?.supervisor?.id).length > 0 && (
+                    <SelectGroup>
+                      <SelectLabel>Equipo del proyecto</SelectLabel>
+                      {equipoUsuarios
+                        .filter(u => u.id !== jornadaAReasignar?.supervisor?.id)
+                        .map(u => (
+                          <SelectItem key={u.id} value={u.id}>
+                            {u.name || u.email}{u.id === miId ? ' (yo)' : ''}
+                          </SelectItem>
+                        ))}
+                    </SelectGroup>
+                  )}
+                  <SelectGroup>
+                    <SelectLabel>Otros usuarios</SelectLabel>
+                    {otrosUsuarios
+                      .filter(u => u.id !== jornadaAReasignar?.supervisor?.id)
+                      .map(u => (
+                        <SelectItem key={u.id} value={u.id}>
+                          {u.name || u.email}{u.id === miId ? ' (yo)' : ''}
+                        </SelectItem>
+                      ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setJornadaAReasignar(null)} disabled={reasignando}>
+              Cancelar
+            </Button>
+            <Button onClick={reasignarJornada} disabled={!reasignarSel || reasignando}>
+              {reasignando && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Cambiar responsable
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

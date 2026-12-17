@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
+import { puedeOperarAsistencia } from '@/lib/services/permisosAsistencia'
 import { crearJornadaDeCampo } from '@/lib/services/jornadaCampo'
 
 /**
@@ -67,8 +68,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   const rol = (session.user as { role?: string }).role ?? ''
-  if (asistencia.supervisorId !== session.user.id && !ROLES_MANDO.includes(rol)) {
-    return NextResponse.json({ message: 'Solo el supervisor de la asistencia puede agregar proyectos' }, { status: 403 })
+  // El dueño, el responsable en obra de cualquiera de los proyectos del día, o
+  // un rol de mando. Al responsable también le toca sumar el segundo proyecto.
+  if (
+    !(await puedeOperarAsistencia(asistencia.id, session.user.id)) &&
+    !ROLES_MANDO.includes(rol)
+  ) {
+    return NextResponse.json({ message: 'Solo el responsable de la asistencia puede agregar proyectos' }, { status: 403 })
   }
 
   const proyecto = await prisma.proyecto.findUnique({
