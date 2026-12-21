@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth'
 import { tieneRol } from '@/lib/auth/roles'
 import { prisma } from '@/lib/prisma'
 import { generarNumeroHoja } from '@/lib/utils/generarNumeroHoja'
+import { conceptoHonorarios, detalleDiaHonorarios } from '@/lib/utils/honorarios'
 import {
   calcularGruposPagoTerceros,
   diasTercerosPagados,
@@ -191,34 +192,46 @@ export async function POST(req: Request) {
       )
     }
 
-    // Agrupar por persona (1 hoja) y dentro de eso por proyecto (1 línea).
-    // Los días manuales van aparte: una línea cada uno.
-    const porPersona = new Map<string, { nombre: string; porProyecto: Map<string, DiaValido[]>; manuales: ManualValido[] }>()
+    // Agrupar por persona: 1 hoja, y dentro UNA LÍNEA POR DÍA, en orden de
+    // fecha. Antes se agrupaba por proyecto ("CJM50 — 16, 17, 18, 19 dic"), y
+    // así no se podía comprobar día por día contra el parte de campo ni ver
+    // cuánto salió cada día. Los días manuales van aparte, uno por línea.
+    const porPersona = new Map<string, { nombre: string; dias: DiaValido[]; manuales: ManualValido[] }>()
     for (const m of manualesValidos) {
-      if (!porPersona.has(m.usuarioId)) porPersona.set(m.usuarioId, { nombre: m.nombre, porProyecto: new Map(), manuales: [] })
+      if (!porPersona.has(m.usuarioId)) porPersona.set(m.usuarioId, { nombre: m.nombre, dias: [], manuales: [] })
       porPersona.get(m.usuarioId)!.manuales.push(m)
     }
     for (const d of diasValidos) {
-      if (!porPersona.has(d.usuarioId)) porPersona.set(d.usuarioId, { nombre: d.nombre, porProyecto: new Map(), manuales: [] })
-      const persona = porPersona.get(d.usuarioId)!
-      const grupoKey = claveGrupo(d.usuarioId, d.proyectoId)
-      if (!persona.porProyecto.has(grupoKey)) persona.porProyecto.set(grupoKey, [])
-      persona.porProyecto.get(grupoKey)!.push(d)
+      if (!porPersona.has(d.usuarioId)) porPersona.set(d.usuarioId, { nombre: d.nombre, dias: [], manuales: [] })
+      porPersona.get(d.usuarioId)!.dias.push(d)
+    }
+    for (const p of porPersona.values()) {
+      p.dias.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.proyectoCodigo.localeCompare(b.proyectoCodigo))
+      p.manuales.sort((a, b) => a.fecha.localeCompare(b.fecha))
     }
 
     const hojasCreadas = await prisma.$transaction(async (tx) => {
       const resultado: Array<{ id: string; numero: string; empleadoId: string; nombre: string; total: number }> = []
 
-      for (const [usuarioId, { nombre, porProyecto, manuales }] of porPersona) {
-        const gruposProyecto = Array.from(porProyecto.values())
-        const totalPersona =
-          gruposProyecto.flat().reduce((s, d) => s + d.monto, 0) + manuales.reduce((s, m) => s + m.monto, 0)
+      for (const [usuarioId, { nombre, dias, manuales }] of porPersona) {
+        const totalPersona = dias.reduce((s, d) => s + d.monto, 0) + manuales.reduce((s, m) => s + m.monto, 0)
         // Con `tx`, no con el cliente global — ver el comentario en
         // generarNumeroHoja.ts: se llama varias veces en esta misma
         // transacción y necesita ver las hojas recién creadas.
         const numero = await generarNumeroHoja(tx)
 
-        const motivo = `Honorarios ${nombre} — ${formatFechaCorta(payload.fechaDesde)} al ${formatFechaCorta(payload.fechaHasta)}`
+        // UN SOLO concepto por persona, en el título de la hoja: es lo que la
+        // persona copia en su Recibo por Honorarios. El modal manda el texto
+        // por persona, replicado en cada clave persona+proyecto suya, así que
+        // basta con el primero que traiga algo.
+        const conceptoEditado = dias
+          .map((d) => payload.descripciones?.[claveGrupo(d.usuarioId, d.proyectoId)]?.trim())
+          .find((t) => !!t)
+        const concepto = conceptoEditado || (dias.length ? conceptoHonorarios(dias) : '')
+        const periodo = `${formatFechaCorta(payload.fechaDesde)} al ${formatFechaCorta(payload.fechaHasta)}`
+        const motivo = concepto
+          ? `Honorarios ${nombre} — ${concepto}`
+          : `Honorarios ${nombre} — ${periodo}`
 
         const creada = await tx.hojaDeGastos.create({
           data: {
@@ -239,58 +252,41 @@ export async function POST(req: Request) {
           },
         })
 
-        for (const dias of gruposProyecto) {
-          const primero = dias[0]
-          const totalGrupo = dias.reduce((s, d) => s + d.monto, 0)
-          const fechas = dias.map((d) => d.fecha).sort()
-          const ultimaFecha = fechas[fechas.length - 1]
-          const totalDias = Math.round(dias.reduce((s, d) => s + d.dias, 0) * 100) / 100
-
-          const claveDescripcion = claveGrupo(primero.usuarioId, primero.proyectoId)
-          const fechasProvisionales = dias.filter((d) => d.provisional).map((d) => d.fecha).sort()
-          const notaProvisional = fechasProvisionales.length
-            ? ` — PROVISIONAL (jornada sin aprobar): ${fechasProvisionales.map(formatFechaCorta).join(', ')}`
-            : ''
-          const fechasOficina = dias.filter((d) => d.tipoDia === 'oficina').map((d) => d.fecha).sort()
-          const notaOficina = fechasOficina.length
-            ? ` — OFICINA (por marcación): ${fechasOficina.map(formatFechaCorta).join(', ')}`
-            : ''
-          const descripcion =
-            (payload.descripciones?.[claveDescripcion]?.trim() ||
-              `Honorarios ${primero.nombre} — ${primero.proyectoCodigo} — ${fechas.map(formatFechaCorta).join(', ')} ` +
-                `(${totalDias}d) — Adjuntar Recibo por Honorarios`) + notaProvisional + notaOficina
-
+        // Una línea por día, en orden de fecha — el proyecto va dentro del día.
+        for (const d of dias) {
           const linea = await tx.gastoLinea.create({
             data: {
               hojaDeGastosId: creada.id,
               categoriaGastoId: catHonorarios.id,
-              descripcion,
-              fecha: new Date(`${ultimaFecha}T00:00:00`),
-              monto: totalGrupo,
+              descripcion: detalleDiaHonorarios(d),
+              fecha: new Date(`${d.fecha}T00:00:00`),
+              monto: d.monto,
               moneda: 'PEN',
-              proyectoId: primero.proyectoId,
+              proyectoId: d.proyectoId,
               categoriaCosto: 'servicios',
               updatedAt: new Date(),
             },
           })
 
-          await tx.registroHoras.updateMany({
-            where: { id: { in: dias.flatMap((d) => d.registroIds) } },
-            data: { liquidadoEnHojaId: creada.id },
-          })
+          if (d.registroIds.length > 0) {
+            await tx.registroHoras.updateMany({
+              where: { id: { in: d.registroIds } },
+              data: { liquidadoEnHojaId: creada.id },
+            })
+          }
 
           // Cada día pagado queda registrado (persona+proyecto+fecha). Para los
           // provisionales es lo que evita pagarlos de nuevo cuando la jornada
           // se apruebe (sus horas nacerán ya liquidadas con esta hoja).
           await tx.pagoTerceroDia.createMany({
-            data: dias.map((d) => ({
+            data: [{
               hojaDeGastosId: creada.id,
               gastoLineaId: linea.id,
               usuarioId: d.usuarioId,
               proyectoId: d.proyectoId,
               fecha: new Date(d.fecha),
               provisional: d.provisional,
-            })),
+            }],
             skipDuplicates: true,
           })
         }
@@ -300,7 +296,7 @@ export async function POST(req: Request) {
             data: {
               hojaDeGastosId: creada.id,
               categoriaGastoId: catHonorarios.id,
-              descripcion: `MANUAL — ${m.motivo} — ${nombre} — ${m.destino} — ${formatFechaCorta(m.fecha)} — Adjuntar Recibo por Honorarios`,
+              descripcion: `${m.destino} — ${m.motivo} (día manual)`,
               fecha: new Date(`${m.fecha}T00:00:00`),
               monto: m.monto,
               moneda: 'PEN',
@@ -340,7 +336,7 @@ export async function POST(req: Request) {
           data: {
             hojaDeGastosId: creada.id,
             tipo: 'creado',
-            descripcion: `Liquidación de terceros ${numero} creada por ${session.user.name ?? session.user.id} — ${gruposProyecto.length + manuales.length} línea(s)${manuales.length ? ` (${manuales.length} manual)` : ''}`,
+            descripcion: `Liquidación de terceros ${numero} creada por ${session.user.name ?? session.user.id} — ${dias.length + manuales.length} día(s)${manuales.length ? ` (${manuales.length} manual)` : ''}`,
             estadoNuevo: 'borrador',
             usuarioId: session.user.id,
             metadata: { fechaDesde: payload.fechaDesde, fechaHasta: payload.fechaHasta },

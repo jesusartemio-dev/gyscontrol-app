@@ -29,6 +29,7 @@ import {
   type TerceroActivo,
   type DiaManualPagoTercero,
 } from '@/lib/services/hojaDeGastos'
+import { conceptoHonorarios, formatFechaCompacta } from '@/lib/utils/honorarios'
 
 interface PagoTercerosModalProps {
   open: boolean
@@ -86,74 +87,6 @@ const SIN_FLECHAS =
 function formatFechaCorta(fecha: string) {
   const [y, m, d] = fecha.split('-').map(Number)
   return new Date(y, m - 1, d).toLocaleDateString('es-PE', { weekday: 'short', day: '2-digit', month: 'short' })
-}
-
-function formatFechaCompacta(fecha: string) {
-  const [y, m, d] = fecha.split('-').map(Number)
-  return new Date(y, m - 1, d).toLocaleDateString('es-PE', { day: '2-digit', month: 'short' })
-}
-
-// Mismo texto que generaría el servidor si se deja en blanco — se muestra ya
-// escrito (no como placeholder) para que la persona vea exactamente qué va a
-// quedar y lo edite si hace falta, en vez de adivinar qué pasa si no toca nada.
-/**
- * Deja el nombre de una tarea en la actividad en limpio. Los nombres de
- * cronograma traen delante el equipo o tramo ("Bomba - ", "T1-D2112 - ") y
- * detrás el tag del instrumento ("(Nivel) LT-005"): eso le dice al supervisor
- * dónde fue, pero en un Recibo por Honorarios sobra.
- */
-function limpiarActividad(nombre: string): string {
-  let t = nombre.trim()
-  const guion = t.indexOf(' - ')
-  if (guion > 0 && guion <= 24) t = t.slice(guion + 3)
-  t = t.replace(/\([^)]*\)/g, ' ')
-  t = t.replace(/\b[A-Z]{1,4}-?\d{2,}[A-Z0-9/\-]*\b/g, ' ')
-  t = t.replace(/\s+/g, ' ').replace(/^[\s\-–—.,;:]+|[\s\-–—.,;:]+$/g, '')
-  // Los nombres de cronograma vienen en Mayúscula Inicial Por Palabra; dentro
-  // de una frase eso se lee mal. Se bajan todas menos las siglas (NEXA, FO,
-  // MCC) y lo que lleva número (320K, Tramo12).
-  return t
-    .split(' ')
-    .map((w) => (/\d/.test(w) || w === w.toUpperCase() ? w : w.toLowerCase()))
-    .join(' ')
-}
-
-/** Actividades distintas, en limpio y acotadas: una semana puede traer quince. */
-function resumirActividades(nombres: string[], max = 4): { lista: string[]; hayMas: boolean } {
-  const vistas = new Map<string, string>()
-  for (const n of nombres) {
-    const limpio = limpiarActividad(n)
-    if (!limpio) continue
-    const k = limpio.toLowerCase()
-    if (!vistas.has(k)) vistas.set(k, limpio)
-  }
-  const todas = [...vistas.values()]
-  return { lista: todas.slice(0, max), hayMas: todas.length > max }
-}
-
-/** "CJM50 y CJM52", "CJM43, CJM50 y CJM52". */
-function enumerar(items: string[]): string {
-  if (items.length <= 1) return items[0] ?? ''
-  return `${items.slice(0, -1).join(', ')} y ${items[items.length - 1]}`
-}
-
-/**
- * El texto que la persona copia en su Recibo por Honorarios. Describe EL
- * TRABAJO, no la liquidación: sale de las tareas de sus jornadas y termina
- * enumerando los proyectos. Antes decía "Honorarios Fulano — CJM50 — 16, 18,
- * 19 dic — Adjuntar Recibo por Honorarios", que no le sirve a nadie para
- * emitir el recibo.
- */
-function descripcionSugerida(dias: LineaEditable[]): string {
-  const proyectos = [...new Set(dias.map((d) => d.proyectoCodigo))].sort()
-  const preposicion = proyectos.length > 1 ? 'para los proyectos' : 'para el proyecto'
-  const { lista, hayMas } = resumirActividades(dias.flatMap((d) => d.actividades ?? []))
-  if (lista.length === 0) {
-    const fechas = dias.map((d) => d.fecha).sort().map(formatFechaCompacta)
-    return `Servicios prestados ${preposicion} ${enumerar(proyectos)} — ${enumerar(fechas)}`
-  }
-  const texto = hayMas ? `${lista.join(', ')} y otros trabajos` : enumerar(lista)
-  return `${texto.charAt(0).toUpperCase()}${texto.slice(1)} ${preposicion} ${enumerar(proyectos)}`
 }
 
 // Primer y último día del mes calendario en curso, en formato YYYY-MM-DD —
@@ -269,8 +202,8 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
       }
       // La descripción es de la PERSONA, no de cada proyecto: es lo que va a
       // copiar en su recibo, y ahí los proyectos se enumeran dentro del texto.
-      // Se guarda igual bajo cada grupo persona+proyecto porque la liquidación
-      // sigue creando una línea por proyecto.
+      // Se guarda igual bajo cada grupo persona+proyecto porque esa es la
+      // clave con la que viaja al servidor.
       const porPersonaDesc = new Map<string, LineaEditable[]>()
       for (const l of editables) {
         if (!porPersonaDesc.has(l.usuarioId)) porPersonaDesc.set(l.usuarioId, [])
@@ -279,7 +212,7 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
       const desc: Record<string, string> = {}
       for (const [, dias] of porPersonaDesc) {
         const incluidos = dias.filter((d) => d.incluido)
-        const texto = descripcionSugerida(incluidos.length ? incluidos : dias)
+        const texto = conceptoHonorarios(incluidos.length ? incluidos : dias)
         for (const k of new Set((incluidos.length ? incluidos : dias).map(claveGrupo))) desc[k] = texto
       }
       for (const [k] of porGrupo) desc[k] ??= ''
@@ -307,7 +240,7 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
       if (descripcionesTocadas.has(usuarioId)) continue
       const diasIncluidos = next.filter((l) => l.usuarioId === usuarioId && l.incluido)
       if (diasIncluidos.length === 0) continue
-      const texto = descripcionSugerida(diasIncluidos)
+      const texto = conceptoHonorarios(diasIncluidos)
       for (const k of new Set(diasIncluidos.map(claveGrupo))) cambios[k] = texto
     }
     if (Object.keys(cambios).length > 0) setDescripciones((prevDesc) => ({ ...prevDesc, ...cambios }))
@@ -652,7 +585,7 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
             {paso === 'periodo' &&
               'Elige el periodo a liquidar. Se junta un día por línea, con las horas de tarea y el marcaje de asistencia de esa jornada.'}
             {paso === 'resumen' &&
-              'El dinero va directo a la cuenta de cada persona: se crea una liquidación independiente por persona (una línea por cada proyecto en el que trabajó). Revisa el marcaje, desmarca lo que no corresponda, y ajusta monto o descripción antes de enviar.'}
+              'El dinero va directo a la cuenta de cada persona: se crea una liquidación independiente por persona, con una línea por cada día trabajado. Revisa el marcaje, desmarca lo que no corresponda, y ajusta monto o concepto antes de enviar.'}
             {paso === 'confirmar' &&
               'Esto es lo que se va a crear: una liquidación por persona. Si falta un día o un monto no cuadra, vuelve atrás y corrígelo — una vez creadas, hay que anularlas.'}
             {paso === 'listo' && 'Listo. Cada liquidación sigue su propio flujo de aprobación y depósito a partir de aquí.'}
@@ -759,7 +692,8 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
                 const diasOrdenados = [...g.lineas].sort(
                   (a, b) => a.fecha.localeCompare(b.fecha) || a.proyectoCodigo.localeCompare(b.proyectoCodigo),
                 )
-                // Una linea de liquidacion por proyecto, aunque los dias ya no se agrupen.
+                // El concepto es uno por persona; se guarda bajo cada clave
+                // persona+proyecto suya porque es como viaja en el payload.
                 const gruposDescripcion = [
                   ...new Map(
                     diasOrdenados
@@ -892,8 +826,8 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
                         {!personaFuera && gruposDescripcion.length > 0 && (
                           <div className="space-y-1.5 rounded-md border border-dashed bg-muted/30 p-2">
                             <p className="text-xs font-medium text-muted-foreground">
-                              Concepto del Recibo por Honorarios — es lo que {g.nombre.split(' ')[0]} verá en el
-                              requerimiento y copiará en su recibo:
+                              Concepto del Recibo por Honorarios — es el título del requerimiento de{' '}
+                              {g.nombre.split(' ')[0]}, lo que copiará en su recibo:
                             </p>
                             <Textarea
                               value={descripciones[gruposDescripcion[0].grupoKey] ?? ''}
@@ -903,13 +837,10 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
                               className="text-xs resize-none bg-background"
                               placeholder="Qué trabajo hizo y en qué proyectos"
                             />
-                            {gruposDescripcion.length > 1 && (
-                              <p className="text-[11px] text-muted-foreground">
-                                Se crean {gruposDescripcion.length} líneas (una por proyecto:{' '}
-                                {gruposDescripcion.map((x) => x.proyectoCodigo).join(', ')}) y todas llevan este mismo
-                                concepto.
-                              </p>
-                            )}
+                            <p className="text-[11px] text-muted-foreground">
+                              Va una sola vez, como título. Abajo, en el detalle, va una línea por día con su
+                              proyecto y su monto.
+                            </p>
                           </div>
                         )}
                         {pieUsuario(g.usuarioId, g.nombre, personaFuera)}
