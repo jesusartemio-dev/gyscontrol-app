@@ -44,6 +44,8 @@ export interface LineaPagoTercero {
   fecha: string
   horas: number
   dias: number
+  /** Qué hizo ese día: nombres de las tareas de la jornada, sin la de asistencia. */
+  actividades: string[]
   tarifaDia: number | null
   monedaTarifa: string
   /** Monto sugerido en PEN (tarifaDia convertida × días). */
@@ -141,6 +143,21 @@ export async function diasTercerosPagados(fechaDesde: Date, fechaHasta: Date): P
   return new Set(pagados.map((p) => `${p.usuarioId}::${p.proyectoId}::${p.fecha.toISOString().slice(0, 10)}`))
 }
 
+/**
+ * Nombre de la actividad de una tarea de jornada, para la descripción que la
+ * persona copia en su Recibo por Honorarios. La tarea placeholder de
+ * asistencia (`esAutoAsistencia`) no es trabajo real: no cuenta.
+ */
+function nombreActividad(t: {
+  esAutoAsistencia?: boolean | null
+  nombreTareaExtra?: string | null
+  proyectoTarea?: { nombre: string } | null
+} | null | undefined): string | null {
+  if (!t || t.esAutoAsistencia) return null
+  const n = t.proyectoTarea?.nombre ?? t.nombreTareaExtra ?? null
+  return n && n.trim() ? n.trim() : null
+}
+
 export async function calcularGruposPagoTerceros(
   params: CalcularGruposParams,
 ): Promise<{ lineas: LineaPagoTercero[]; horasPorDia: number; tipoCambio: number; oficinaSinHoras: DiaOficinaSinHoras[] }> {
@@ -179,6 +196,11 @@ export async function calcularGruposPagoTerceros(
         select: {
           registroCampoTarea: {
             select: {
+              // De aqui sale la descripcion que la persona copia en su Recibo
+              // por Honorarios: que hizo, no "honorarios de fulano".
+              nombreTareaExtra: true,
+              esAutoAsistencia: true,
+              proyectoTarea: { select: { nombre: true } },
               registroCampo: {
                 select: {
                   jornadaAsistencia: {
@@ -233,10 +255,13 @@ export async function calcularGruposPagoTerceros(
     if (pagados.has(key)) continue // ya se pagó (provisionalmente) ese día
     const tarifaDia = r.user.empleado?.tarifaDia ?? null
 
+    const actividad = nombreActividad(r.origenCampoMiembro?.registroCampoTarea)
+
     const existente = grupos.get(key)
     if (existente) {
       existente.horas += r.horasTrabajadas
       existente.registroIds.push(r.id)
+      if (actividad && !existente.actividades.includes(actividad)) existente.actividades.push(actividad)
       continue
     }
 
@@ -255,6 +280,7 @@ export async function calcularGruposPagoTerceros(
       proyectoNombre: r.proyecto.nombre,
       fecha: fechaKey,
       horas: r.horasTrabajadas,
+      actividades: actividad ? [actividad] : [],
       tarifaDia,
       tarifaDiaRaw: tarifaDia,
       monedaTarifa: r.user.empleado?.monedaTarifa ?? 'PEN',
@@ -288,6 +314,9 @@ export async function calcularGruposPagoTerceros(
         jornadaAsistencia: { select: { asistencias: { select: { userId: true, tipo: true, fechaHora: true } } } },
         tareas: {
           select: {
+            nombreTareaExtra: true,
+            esAutoAsistencia: true,
+            proyectoTarea: { select: { nombre: true } },
             miembros: {
               where: { usuario: { empleado: { tipoPersonal: 'tercero' } } },
               select: {
@@ -303,13 +332,15 @@ export async function calcularGruposPagoTerceros(
 
     for (const j of jornadas) {
       const fechaKey = j.fechaTrabajo.toISOString().slice(0, 10)
-      for (const m of j.tareas.flatMap((t) => t.miembros)) {
+      for (const { tarea, miembro: m } of j.tareas.flatMap((t) => t.miembros.map((miembro) => ({ tarea: t, miembro })))) {
+        const actividad = nombreActividad(tarea)
         const key = `${m.usuarioId}::${j.proyectoId}::${fechaKey}`
         // Ya pagado, o ese día ya tiene horas aprobadas en otra jornada: no duplicar.
         if (pagados.has(key) || grupos.has(key)) continue
         const existente = provisionales.get(key)
         if (existente) {
           existente.horas += m.horas // misma persona en varias tareas de la jornada
+          if (actividad && !existente.actividades.includes(actividad)) existente.actividades.push(actividad)
           continue
         }
         const tarifaDia = m.usuario.empleado?.tarifaDia ?? null
@@ -323,6 +354,7 @@ export async function calcularGruposPagoTerceros(
           proyectoNombre: j.proyecto.nombre,
           fecha: fechaKey,
           horas: m.horas,
+          actividades: actividad ? [actividad] : [],
           tarifaDia,
           tarifaDiaRaw: tarifaDia,
           monedaTarifa: m.usuario.empleado?.monedaTarifa ?? 'PEN',
@@ -395,6 +427,9 @@ export async function calcularGruposPagoTerceros(
         proyectoNombre: principal.proyecto.nombre,
         fecha,
         horas: Math.round(horas.reduce((s, h) => s + h.horasTrabajadas, 0) * 100) / 100,
+        // Un día de oficina no sale de una jornada de campo: no hay tareas de
+        // las que sacar la actividad.
+        actividades: [],
         tarifaDia,
         tarifaDiaRaw: tarifaDia,
         monedaTarifa: marcas[0].user.empleado?.monedaTarifa ?? 'PEN',

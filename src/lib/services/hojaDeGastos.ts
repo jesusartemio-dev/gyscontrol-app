@@ -193,6 +193,8 @@ export interface LineaPagoTercero {
   fecha: string
   horas: number
   dias: number
+  /** Qué hizo ese día: nombres de las tareas de la jornada, sin la de asistencia. */
+  actividades: string[]
   tarifaDia: number | null
   monedaTarifa: string
   subtotal: number

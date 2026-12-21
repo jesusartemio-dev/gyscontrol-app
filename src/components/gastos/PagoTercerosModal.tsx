@@ -96,11 +96,64 @@ function formatFechaCompacta(fecha: string) {
 // Mismo texto que generaría el servidor si se deja en blanco — se muestra ya
 // escrito (no como placeholder) para que la persona vea exactamente qué va a
 // quedar y lo edite si hace falta, en vez de adivinar qué pasa si no toca nada.
+/**
+ * Deja el nombre de una tarea en la actividad en limpio. Los nombres de
+ * cronograma traen delante el equipo o tramo ("Bomba - ", "T1-D2112 - ") y
+ * detrás el tag del instrumento ("(Nivel) LT-005"): eso le dice al supervisor
+ * dónde fue, pero en un Recibo por Honorarios sobra.
+ */
+function limpiarActividad(nombre: string): string {
+  let t = nombre.trim()
+  const guion = t.indexOf(' - ')
+  if (guion > 0 && guion <= 24) t = t.slice(guion + 3)
+  t = t.replace(/\([^)]*\)/g, ' ')
+  t = t.replace(/\b[A-Z]{1,4}-?\d{2,}[A-Z0-9/\-]*\b/g, ' ')
+  t = t.replace(/\s+/g, ' ').replace(/^[\s\-–—.,;:]+|[\s\-–—.,;:]+$/g, '')
+  // Los nombres de cronograma vienen en Mayúscula Inicial Por Palabra; dentro
+  // de una frase eso se lee mal. Se bajan todas menos las siglas (NEXA, FO,
+  // MCC) y lo que lleva número (320K, Tramo12).
+  return t
+    .split(' ')
+    .map((w) => (/\d/.test(w) || w === w.toUpperCase() ? w : w.toLowerCase()))
+    .join(' ')
+}
+
+/** Actividades distintas, en limpio y acotadas: una semana puede traer quince. */
+function resumirActividades(nombres: string[], max = 4): { lista: string[]; hayMas: boolean } {
+  const vistas = new Map<string, string>()
+  for (const n of nombres) {
+    const limpio = limpiarActividad(n)
+    if (!limpio) continue
+    const k = limpio.toLowerCase()
+    if (!vistas.has(k)) vistas.set(k, limpio)
+  }
+  const todas = [...vistas.values()]
+  return { lista: todas.slice(0, max), hayMas: todas.length > max }
+}
+
+/** "CJM50 y CJM52", "CJM43, CJM50 y CJM52". */
+function enumerar(items: string[]): string {
+  if (items.length <= 1) return items[0] ?? ''
+  return `${items.slice(0, -1).join(', ')} y ${items[items.length - 1]}`
+}
+
+/**
+ * El texto que la persona copia en su Recibo por Honorarios. Describe EL
+ * TRABAJO, no la liquidación: sale de las tareas de sus jornadas y termina
+ * enumerando los proyectos. Antes decía "Honorarios Fulano — CJM50 — 16, 18,
+ * 19 dic — Adjuntar Recibo por Honorarios", que no le sirve a nadie para
+ * emitir el recibo.
+ */
 function descripcionSugerida(dias: LineaEditable[]): string {
-  const primero = dias[0]
-  const fechas = dias.map((d) => d.fecha).sort()
-  const totalDias = Math.round(dias.reduce((s, d) => s + d.dias, 0) * 100) / 100
-  return `Honorarios ${primero.nombre} — ${primero.proyectoCodigo} — ${fechas.map(formatFechaCompacta).join(', ')} (${totalDias}d) — Adjuntar Recibo por Honorarios`
+  const proyectos = [...new Set(dias.map((d) => d.proyectoCodigo))].sort()
+  const preposicion = proyectos.length > 1 ? 'para los proyectos' : 'para el proyecto'
+  const { lista, hayMas } = resumirActividades(dias.flatMap((d) => d.actividades ?? []))
+  if (lista.length === 0) {
+    const fechas = dias.map((d) => d.fecha).sort().map(formatFechaCompacta)
+    return `Servicios prestados ${preposicion} ${enumerar(proyectos)} — ${enumerar(fechas)}`
+  }
+  const texto = hayMas ? `${lista.join(', ')} y otros trabajos` : enumerar(lista)
+  return `${texto.charAt(0).toUpperCase()}${texto.slice(1)} ${preposicion} ${enumerar(proyectos)}`
 }
 
 // Primer y último día del mes calendario en curso, en formato YYYY-MM-DD —
@@ -214,11 +267,22 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
         if (!porGrupo.has(k)) porGrupo.set(k, [])
         porGrupo.get(k)!.push(l)
       }
-      const desc: Record<string, string> = {}
-      for (const [k, dias] of porGrupo) {
-        const incluidos = dias.filter((d) => d.incluido)
-        desc[k] = descripcionSugerida(incluidos.length ? incluidos : dias)
+      // La descripción es de la PERSONA, no de cada proyecto: es lo que va a
+      // copiar en su recibo, y ahí los proyectos se enumeran dentro del texto.
+      // Se guarda igual bajo cada grupo persona+proyecto porque la liquidación
+      // sigue creando una línea por proyecto.
+      const porPersonaDesc = new Map<string, LineaEditable[]>()
+      for (const l of editables) {
+        if (!porPersonaDesc.has(l.usuarioId)) porPersonaDesc.set(l.usuarioId, [])
+        porPersonaDesc.get(l.usuarioId)!.push(l)
       }
+      const desc: Record<string, string> = {}
+      for (const [, dias] of porPersonaDesc) {
+        const incluidos = dias.filter((d) => d.incluido)
+        const texto = descripcionSugerida(incluidos.length ? incluidos : dias)
+        for (const k of new Set((incluidos.length ? incluidos : dias).map(claveGrupo))) desc[k] = texto
+      }
+      for (const [k] of porGrupo) desc[k] ??= ''
       setDescripciones(desc)
       setPaso('resumen')
     } catch (error) {
@@ -237,12 +301,14 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
   // "14, 21, 22, 24 jul" pasa a "14 jul" en cuanto desmarcas el resto. En
   // cuanto la edita a mano (actualizarDescripcion), se congela: no se vuelve
   // a pisar aunque siga marcando/desmarcando días de ese grupo.
-  const refrescarDescripciones = (next: LineaEditable[], grupoKeys: Set<string>) => {
+  const refrescarDescripciones = (next: LineaEditable[], usuarioIds: Set<string>) => {
     const cambios: Record<string, string> = {}
-    for (const grupoKey of grupoKeys) {
-      if (descripcionesTocadas.has(grupoKey)) continue
-      const diasIncluidos = next.filter((l) => claveGrupo(l) === grupoKey && l.incluido)
-      if (diasIncluidos.length > 0) cambios[grupoKey] = descripcionSugerida(diasIncluidos)
+    for (const usuarioId of usuarioIds) {
+      if (descripcionesTocadas.has(usuarioId)) continue
+      const diasIncluidos = next.filter((l) => l.usuarioId === usuarioId && l.incluido)
+      if (diasIncluidos.length === 0) continue
+      const texto = descripcionSugerida(diasIncluidos)
+      for (const k of new Set(diasIncluidos.map(claveGrupo))) cambios[k] = texto
     }
     if (Object.keys(cambios).length > 0) setDescripciones((prevDesc) => ({ ...prevDesc, ...cambios }))
   }
@@ -251,7 +317,7 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
     setLineas((prev) => {
       const next = prev.map((l) => (claveLinea(l) === key ? { ...l, incluido: !l.incluido } : l))
       const linea = next.find((l) => claveLinea(l) === key)
-      if (linea) refrescarDescripciones(next, new Set([claveGrupo(linea)]))
+      if (linea) refrescarDescripciones(next, new Set([linea.usuarioId]))
       return next
     })
   }
@@ -274,9 +340,15 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
     })
   }
 
-  const actualizarDescripcion = (grupoKey: string, texto: string) => {
-    setDescripciones((prev) => ({ ...prev, [grupoKey]: texto }))
-    setDescripcionesTocadas((prev) => (prev.has(grupoKey) ? prev : new Set(prev).add(grupoKey)))
+  /** Un texto por persona, replicado en cada línea (proyecto) suya. */
+  const actualizarDescripcion = (usuarioId: string, texto: string) => {
+    const grupoKeys = new Set(lineas.filter((l) => l.usuarioId === usuarioId).map(claveGrupo))
+    setDescripciones((prev) => {
+      const next = { ...prev }
+      for (const k of grupoKeys) next[k] = texto
+      return next
+    })
+    setDescripcionesTocadas((prev) => (prev.has(usuarioId) ? prev : new Set(prev).add(usuarioId)))
   }
 
   /** Lo que impide seguir, igual antes de revisar que antes de crear. */
@@ -820,25 +892,24 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
                         {!personaFuera && gruposDescripcion.length > 0 && (
                           <div className="space-y-1.5 rounded-md border border-dashed bg-muted/30 p-2">
                             <p className="text-xs font-medium text-muted-foreground">
-                              {gruposDescripcion.length > 1
-                                ? 'Se crea una línea por proyecto — revisa la descripción de cada una:'
-                                : 'Descripción de la línea (le dice a la persona qué Recibo por Honorarios adjuntar):'}
+                              Concepto del Recibo por Honorarios — es lo que {g.nombre.split(' ')[0]} verá en el
+                              requerimiento y copiará en su recibo:
                             </p>
-                            {gruposDescripcion.map(({ grupoKey, proyectoCodigo }) => (
-                              <div key={grupoKey} className="space-y-1">
-                                {gruposDescripcion.length > 1 && (
-                                  <Badge variant="outline" className="text-[10px] font-mono">{proyectoCodigo}</Badge>
-                                )}
-                                <Textarea
-                                  value={descripciones[grupoKey] ?? ''}
-                                  onChange={(e) => actualizarDescripcion(grupoKey, e.target.value)}
-                                  disabled={creando}
-                                  rows={2}
-                                  className="text-xs resize-none bg-background"
-                                  placeholder="Descripción de esta línea (se le indicará a la persona qué Recibo por Honorarios adjuntar)"
-                                />
-                              </div>
-                            ))}
+                            <Textarea
+                              value={descripciones[gruposDescripcion[0].grupoKey] ?? ''}
+                              onChange={(e) => actualizarDescripcion(g.usuarioId, e.target.value)}
+                              disabled={creando}
+                              rows={2}
+                              className="text-xs resize-none bg-background"
+                              placeholder="Qué trabajo hizo y en qué proyectos"
+                            />
+                            {gruposDescripcion.length > 1 && (
+                              <p className="text-[11px] text-muted-foreground">
+                                Se crean {gruposDescripcion.length} líneas (una por proyecto:{' '}
+                                {gruposDescripcion.map((x) => x.proyectoCodigo).join(', ')}) y todas llevan este mismo
+                                concepto.
+                              </p>
+                            )}
                           </div>
                         )}
                         {pieUsuario(g.usuarioId, g.nombre, personaFuera)}
