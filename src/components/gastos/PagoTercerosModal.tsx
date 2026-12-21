@@ -683,7 +683,18 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
                 const nProvisional = g.lineas.filter((l) => l.incluido && l.provisional).length
                 const nSinTarifa = g.lineas.filter((l) => l.incluido && l.sinTarifa).length
                 const nRepetido = g.lineas.filter((l) => l.incluido && l.mismoDiaEn).length
-                let anteriorGrupo = ''
+                // Por dia, no por proyecto: es como se revisa una semana de trabajo.
+                const diasOrdenados = [...g.lineas].sort(
+                  (a, b) => a.fecha.localeCompare(b.fecha) || a.proyectoCodigo.localeCompare(b.proyectoCodigo),
+                )
+                // Una linea de liquidacion por proyecto, aunque los dias ya no se agrupen.
+                const gruposDescripcion = [
+                  ...new Map(
+                    diasOrdenados
+                      .filter((l) => l.incluido)
+                      .map((l) => [claveGrupo(l), { grupoKey: claveGrupo(l), proyectoCodigo: l.proyectoCodigo }]),
+                  ).values(),
+                ]
                 return (
                   <div key={g.usuarioId} className={`rounded-md border ${personaFuera ? 'bg-muted/40' : 'bg-teal-50/40 border-teal-200'}`}>
                     {/* Cabecera: es el resumen de la persona y a la vez el disparador
@@ -732,36 +743,21 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
                     </div>
                     {abierto && (
                       <div className="space-y-2 border-t bg-background/60 px-2.5 pb-2.5 pt-2">
-                        {!personaFuera && g.lineas.map((l) => {
+                        {!personaFuera && diasOrdenados.map((l) => {
                           const key = claveLinea(l)
-                          const grupoKey = claveGrupo(l)
-                          const esNuevoGrupo = grupoKey !== anteriorGrupo
-                          anteriorGrupo = grupoKey
                           const info = ASISTENCIA_INFO[l.estadoAsistencia]
                           const Icono = info.icon
                           return (
                             <div key={key}>
-                              {esNuevoGrupo && (
-                                <div className="mt-2 mb-1.5 space-y-1 pl-1">
-                                  <div className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
-                                    Proyecto
-                                    <Badge variant="outline" className="text-[10px]">{l.proyectoCodigo}</Badge>
-                                  </div>
-                                  <Textarea
-                                    value={descripciones[grupoKey] ?? ''}
-                                    onChange={(e) => actualizarDescripcion(grupoKey, e.target.value)}
-                                    disabled={creando}
-                                    rows={2}
-                                    className="text-xs resize-none"
-                                    placeholder="Descripción de esta línea (se le indicará a la persona qué Recibo por Honorarios adjuntar)"
-                                  />
-                                </div>
-                              )}
                               <div className={`border rounded-md p-2.5 flex items-start gap-3 ${l.provisional ? 'border-orange-300 bg-orange-50/40' : 'bg-background'} ${l.incluido ? '' : 'opacity-50'}`}>
                                 <Checkbox checked={l.incluido} onCheckedChange={() => toggleIncluido(key)} disabled={creando} className="mt-0.5" />
                                 <div className="flex-1 min-w-0">
                                   <div className="flex items-center gap-2 flex-wrap">
                                     <span className="text-xs font-medium capitalize">{formatFechaCorta(l.fecha)}</span>
+                                    {/* El proyecto va en el dia: la cuadrilla salta de
+                                        proyecto dentro de la misma semana y agrupando
+                                        por proyecto los dias quedaban desordenados. */}
+                                    <Badge variant="outline" className="text-[10px] font-mono">{l.proyectoCodigo}</Badge>
                                     {l.sinTarifa && (
                                       <Badge variant="outline" className="text-[10px] gap-1 text-amber-600 border-amber-300">
                                         sin tarifa
@@ -821,6 +817,30 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
                             </div>
                           )
                         })}
+                        {!personaFuera && gruposDescripcion.length > 0 && (
+                          <div className="space-y-1.5 rounded-md border border-dashed bg-muted/30 p-2">
+                            <p className="text-xs font-medium text-muted-foreground">
+                              {gruposDescripcion.length > 1
+                                ? 'Se crea una línea por proyecto — revisa la descripción de cada una:'
+                                : 'Descripción de la línea (le dice a la persona qué Recibo por Honorarios adjuntar):'}
+                            </p>
+                            {gruposDescripcion.map(({ grupoKey, proyectoCodigo }) => (
+                              <div key={grupoKey} className="space-y-1">
+                                {gruposDescripcion.length > 1 && (
+                                  <Badge variant="outline" className="text-[10px] font-mono">{proyectoCodigo}</Badge>
+                                )}
+                                <Textarea
+                                  value={descripciones[grupoKey] ?? ''}
+                                  onChange={(e) => actualizarDescripcion(grupoKey, e.target.value)}
+                                  disabled={creando}
+                                  rows={2}
+                                  className="text-xs resize-none bg-background"
+                                  placeholder="Descripción de esta línea (se le indicará a la persona qué Recibo por Honorarios adjuntar)"
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        )}
                         {pieUsuario(g.usuarioId, g.nombre, personaFuera)}
                       </div>
                     )}
