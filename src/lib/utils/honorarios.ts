@@ -13,6 +13,8 @@ export interface DiaHonorarios {
   actividades?: string[]
   provisional?: boolean
   tipoDia?: 'campo' | 'oficina'
+  /** Horas pasadas de 10.5 en planta ese día — van dichas en el detalle. */
+  horasExtra?: number
 }
 
 export function formatFechaCompacta(fecha: string): string {
@@ -88,6 +90,7 @@ export function detalleDiaHonorarios(dia: DiaHonorarios): string {
   const { lista } = resumirActividades(dia.actividades ?? [], 2)
   const partes = [dia.proyectoCodigo]
   if (lista.length) partes.push(lista.join(', '))
+  if (dia.horasExtra) partes.push(`+${dia.horasExtra} h extra`)
   if (dia.provisional) partes.push('PROVISIONAL (jornada sin aprobar)')
   if (dia.tipoDia === 'oficina') partes.push('OFICINA (por marcación)')
   return partes.join(' — ')

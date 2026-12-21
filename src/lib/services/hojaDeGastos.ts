@@ -197,7 +197,14 @@ export interface LineaPagoTercero {
   actividades: string[]
   tarifaDia: number | null
   monedaTarifa: string
+  /** El día completo más sus horas extra. */
   subtotal: number
+  /** Horas pasadas de 10.5 en planta ese día (marcaje, almuerzo incluido). */
+  horasExtra: number
+  /** Lo que suman esas horas extra — ya está dentro de `subtotal`. */
+  montoExtra: number
+  /** Marcaje de más de 16 h: se paga, pero hay que revisarlo. */
+  marcajeLargo: boolean
   sinTarifa: boolean
   registroIds: string[]
   // Cruce con el marcaje real de esa jornada (QR de asistencia)

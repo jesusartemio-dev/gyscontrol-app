@@ -784,7 +784,19 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
                                     {l.mismoDiaEn && (
                                       <Badge variant="outline" className="text-[10px] gap-1 text-red-700 border-red-300 bg-red-50">
                                         <ShieldAlert className="h-3 w-3" />
-                                        ya cobra este día en {l.mismoDiaEn}
+                                        el día se paga en {l.mismoDiaEn}
+                                      </Badge>
+                                    )}
+                                    {l.horasExtra > 0 && (
+                                      <Badge variant="outline" className="text-[10px] gap-1 text-violet-700 border-violet-300 bg-violet-50">
+                                        <Clock className="h-3 w-3" />
+                                        +{l.horasExtra}h extra
+                                      </Badge>
+                                    )}
+                                    {l.marcajeLargo && (
+                                      <Badge variant="outline" className="text-[10px] gap-1 text-amber-700 border-amber-400 bg-amber-50">
+                                        <AlertTriangle className="h-3 w-3" />
+                                        revisar el marcaje
                                       </Badge>
                                     )}
                                     <Badge variant="outline" className={`text-[10px] gap-1 ${info.className}`}>
@@ -795,10 +807,12 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
                                   <div className="text-xs text-muted-foreground mt-0.5 flex items-center gap-3 flex-wrap">
                                     <span>
                                       {l.provisional
-                                        ? 'día completo (provisional)'
+                                        ? 'día (provisional)'
                                         : l.tipoDia === 'oficina'
                                           ? `día de oficina por marcación (${l.horas}h en timesheet)`
-                                          : `${l.horas}h tarea`} ·{l.dias}d × {l.tarifaDia ?? 0} {l.monedaTarifa} = S/ {l.subtotal.toFixed(2)}
+                                          : `${l.horas}h tarea`} · 1d × {l.tarifaDia ?? 0} {l.monedaTarifa}
+                                      {l.horasExtra > 0 && ` + ${l.horasExtra}h extra (S/ ${l.montoExtra.toFixed(2)})`}
+                                      {' = '}S/ {l.subtotal.toFixed(2)}
                                       {l.monto !== l.subtotal && <span className="text-teal-700 font-medium"> (editado)</span>}
                                     </span>
                                     {(l.horaIngreso || l.horaSalida) && (

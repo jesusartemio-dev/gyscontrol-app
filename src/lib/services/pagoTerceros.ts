@@ -48,8 +48,21 @@ export interface LineaPagoTercero {
   actividades: string[]
   tarifaDia: number | null
   monedaTarifa: string
-  /** Monto sugerido en PEN (tarifaDia convertida × días). */
+  /** Monto sugerido en PEN: el día completo más sus horas extra. */
   subtotal: number
+  /**
+   * Horas pasadas de UMBRAL_PLANTA en planta ese día (del marcaje: ingreso a
+   * salida, almuerzo incluido). Se pagan a tarifaDia / horasPorDia la hora.
+   */
+  horasExtra: number
+  /** Lo que suman esas horas extra en PEN — ya está dentro de `subtotal`. */
+  montoExtra: number
+  /**
+   * El marcaje da más de MARCAJE_LARGO horas en planta. Se paga igual (una
+   * parada de planta puede ser así de larga), pero hay que mirarlo: también
+   * sale así cuando una salida quedó colgada del turno anterior.
+   */
+  marcajeLargo: boolean
   /** true si el tercero no tiene tarifaDia cargada — subtotal sale en 0. */
   sinTarifa: boolean
   /** RegistroHoras.id incluidos en este día — se marcan liquidados al confirmar. */
@@ -62,8 +75,9 @@ export interface LineaPagoTercero {
   horasMarcadas: number | null
   /**
    * true = la jornada de campo de ese día aún NO está aprobada (sin cerrar o
-   * pendiente): no hay horas aprobadas, se paga 1 día completo por el marcaje.
-   * Al aprobarse, esas horas salen ya liquidadas (ver PagoTerceroDia).
+   * pendiente): las horas de tarea todavía no están revisadas, el día se paga
+   * igual por el marcaje. Al aprobarse, esas horas salen ya liquidadas (ver
+   * PagoTerceroDia).
    */
   provisional: boolean
   /** Solo provisionales: estado de la jornada y su supervisor, para el aviso. */
@@ -71,10 +85,9 @@ export interface LineaPagoTercero {
   supervisorNombre: string | null
   /**
    * La persona YA cobra ese mismo día en otro proyecto → esto sería pagar dos
-   * veces la misma fecha. Provisionales: si hay otro día ese día (aprobado o
-   * provisional). Aprobados: si las horas de todos sus proyectos ese día suman
-   * más de una jornada (se marca el de menos horas). Sale sin marcar, con
-   * aviso. Valor = código del proyecto que sí se paga.
+   * veces la misma fecha. Se paga por día, así que el día entero se carga a un
+   * solo proyecto (el de más horas) y el resto sale sin marcar, con aviso.
+   * Valor = código del proyecto que sí se paga.
    */
   mismoDiaEn: string | null
   /**
@@ -91,6 +104,15 @@ export interface DiaOficinaSinHoras {
   nombre: string
   fecha: string
 }
+
+/**
+ * Horas en planta que cubre la tarifa del día: 9.5 h de trabajo más 1 h de
+ * almuerzo. De ahí para arriba son horas extra.
+ */
+export const UMBRAL_PLANTA = 10.5
+
+/** De acá para arriba el marcaje se paga pero se avisa para revisarlo. */
+export const MARCAJE_LARGO = 16
 
 /** Roles que pueden pagar días con la jornada sin aprobar. */
 export const ROLES_PAGO_PROVISIONAL = ['admin', 'gerente', 'coordinador']
@@ -203,7 +225,16 @@ export async function calcularGruposPagoTerceros(
               proyectoTarea: { select: { nombre: true } },
               registroCampo: {
                 select: {
+                  // `jornadaAsistencia` es la sesión de la que esta jornada es
+                  // la PRINCIPAL; `asistencia` es la sesión del día a la que
+                  // pertenece aunque no sea la principal (dos cuadrillas abren
+                  // jornada el mismo día en la misma sede). Sin el segundo, la
+                  // segunda jornada no encuentra ningún marcaje y el día sale
+                  // como `sin_sesion`.
                   jornadaAsistencia: {
+                    select: { id: true, asistencias: { select: { userId: true, tipo: true, fechaHora: true } } },
+                  },
+                  asistencia: {
                     select: { id: true, asistencias: { select: { userId: true, tipo: true, fechaHora: true } } },
                   },
                 },
@@ -245,7 +276,10 @@ export async function calcularGruposPagoTerceros(
     return asistencias ? { asistencias } : null
   }
 
-  type Grupo = Omit<LineaPagoTercero, 'dias' | 'subtotal'> & { tarifaDiaRaw: number | null; diaCompleto: boolean }
+  // `dias`, `subtotal` y las extra se calculan al final, en aLinea().
+  type Grupo = Omit<LineaPagoTercero, 'dias' | 'subtotal' | 'horasExtra' | 'montoExtra' | 'marcajeLargo'> & {
+    tarifaDiaRaw: number | null
+  }
   // Clave = persona + proyecto + DÍA (no todo el periodo junto).
   const grupos = new Map<string, Grupo>()
 
@@ -269,10 +303,11 @@ export async function calcularGruposPagoTerceros(
     const esOficina = !r.origenCampoMiembro
     const jornada = esOficina
       ? sesionOficina(r.usuarioId, fechaKey)
-      : r.origenCampoMiembro?.registroCampoTarea?.registroCampo?.jornadaAsistencia ?? null
+      : r.origenCampoMiembro?.registroCampoTarea?.registroCampo?.jornadaAsistencia ??
+        r.origenCampoMiembro?.registroCampoTarea?.registroCampo?.asistencia ??
+        null
     grupos.set(key, {
       tipoDia: esOficina ? 'oficina' : 'campo',
-      diaCompleto: false,
       usuarioId: r.usuarioId,
       nombre: r.user.name || 'Sin nombre',
       proyectoId: r.proyectoId,
@@ -312,6 +347,9 @@ export async function calcularGruposPagoTerceros(
         proyecto: { select: { codigo: true, nombre: true } },
         supervisor: { select: { name: true } },
         jornadaAsistencia: { select: { asistencias: { select: { userId: true, tipo: true, fechaHora: true } } } },
+        // Ver la nota de arriba: la jornada que no es la principal de su sesión
+        // igual tiene que encontrar los marcajes de ese día.
+        asistencia: { select: { asistencias: { select: { userId: true, tipo: true, fechaHora: true } } } },
         tareas: {
           select: {
             nombreTareaExtra: true,
@@ -346,7 +384,6 @@ export async function calcularGruposPagoTerceros(
         const tarifaDia = m.usuario.empleado?.tarifaDia ?? null
         provisionales.set(key, {
           tipoDia: 'campo',
-          diaCompleto: true,
           usuarioId: m.usuarioId,
           nombre: m.usuario.name || 'Sin nombre',
           proyectoId: j.proyectoId,
@@ -360,7 +397,7 @@ export async function calcularGruposPagoTerceros(
           monedaTarifa: m.usuario.empleado?.monedaTarifa ?? 'PEN',
           sinTarifa: !tarifaDia,
           registroIds: [],
-          ...cruzarAsistencia(j.jornadaAsistencia, m.usuarioId),
+          ...cruzarAsistencia(j.jornadaAsistencia ?? j.asistencia, m.usuarioId),
           provisional: true,
           jornadaEstado: j.estado,
           supervisorNombre: j.supervisor?.name ?? null,
@@ -419,7 +456,6 @@ export async function calcularGruposPagoTerceros(
       const tarifaDia = marcas[0].user.empleado?.tarifaDia ?? null
       oficina.set(`${usuarioId}::${principalId}::${fecha}`, {
         tipoDia: 'oficina',
-        diaCompleto: true,
         usuarioId,
         nombre,
         proyectoId: principalId,
@@ -445,58 +481,51 @@ export async function calcularGruposPagoTerceros(
     }
   }
 
-  // Un día completo por persona y fecha: si alguien aparece ese día en otro
-  // proyecto (horas aprobadas, u otra jornada sin aprobar), el provisional extra
-  // se marca `mismoDiaEn` y sale sin marcar. Entre provisionales se prefiere la
-  // jornada ya cerrada (pendiente, con horas) y luego la de más horas marcadas.
-  // Horas aprobadas en varios proyectos el mismo día: si suman más de una
-  // jornada, no es un día repartido sino el mismo día cargado dos veces (p. ej.
-  // la tarea automática del QR en un proyecto + la jornada real cargada luego
-  // en otro). Se queda el proyecto con más horas; los demás salen sin marcar
-  // con aviso. Si suman una jornada o menos (5 h + 4.5 h), se pagan ambos.
-  const aprobadosPorDia = new Map<string, Grupo[]>()
-  for (const g of grupos.values()) {
-    const k = `${g.usuarioId}::${g.fecha}`
-    if (!aprobadosPorDia.has(k)) aprobadosPorDia.set(k, [])
-    aprobadosPorDia.get(k)!.push(g)
-  }
-  const conDiaAprobado = new Map<string, string>() // usuario::fecha → proyecto principal
-  for (const [k, lista] of aprobadosPorDia) {
-    lista.sort((a, b) => b.horas - a.horas)
-    conDiaAprobado.set(k, lista[0].proyectoCodigo)
-    const totalHoras = lista.reduce((s, g) => s + g.horas, 0)
-    if (lista.length > 1 && horasDia > 0 && totalHoras > horasDia + 0.01) {
-      lista.slice(1).forEach((g) => { g.mismoDiaEn = lista[0].proyectoCodigo })
-    }
-  }
+  // UN DÍA SE PAGA UNA VEZ, EN UN SOLO PROYECTO.
+  // Al tercero se le paga por día, no por hora: si ese día tocó dos o tres
+  // proyectos, el día entero se carga al proyecto donde puso más horas y los
+  // demás salen sin marcar con el aviso (`mismoDiaEn`). Antes los días
+  // aprobados se repartían en fracciones (9.5 h en uno + 1 h en otro = 1.1
+  // días) y eso pagaba más de un día por un día, además de que ninguna línea
+  // reflejaba lo que la persona cobró. Entre varias, absorbe la de horas
+  // aprobadas (ya revisadas) y, si no hay, la jornada cerrada con más horas.
   const porPersonaDia = new Map<string, Grupo[]>()
-  for (const p of provisionales.values()) {
-    const k = `${p.usuarioId}::${p.fecha}`
+  for (const g of [...grupos.values(), ...provisionales.values()]) {
+    const k = `${g.usuarioId}::${g.fecha}`
     if (!porPersonaDia.has(k)) porPersonaDia.set(k, [])
-    porPersonaDia.get(k)!.push(p)
+    porPersonaDia.get(k)!.push(g)
   }
-  for (const [k, lista] of porPersonaDia) {
+  for (const lista of porPersonaDia.values()) {
     lista.sort((a, b) =>
+      Number(a.provisional) - Number(b.provisional) ||
       Number(b.jornadaEstado === 'pendiente') - Number(a.jornadaEstado === 'pendiente') ||
+      b.horas - a.horas ||
       (b.horasMarcadas ?? 0) - (a.horasMarcadas ?? 0))
-    const aprobadoEn = conDiaAprobado.get(k)
-    lista.forEach((p, i) => {
-      if (aprobadoEn) p.mismoDiaEn = aprobadoEn
-      else if (i > 0) p.mismoDiaEn = lista[0].proyectoCodigo
-    })
+    // El que absorbe se queda con las horas en planta más altas del día: el
+    // marcaje es de la persona, no del proyecto, y la extra se calcula una vez.
+    const plantaDelDia = Math.max(...lista.map((g) => g.horasMarcadas ?? 0))
+    lista[0].horasMarcadas = plantaDelDia || lista[0].horasMarcadas
+    lista.slice(1).forEach((g) => { g.mismoDiaEn = lista[0].proyectoCodigo })
   }
 
   const aLinea = (g: Grupo): LineaPagoTercero => {
-    // Provisional y oficina = día completo (decisión: así se les paga a los terceros).
-    const dias = g.diaCompleto ? 1 : horasDia > 0 ? g.horas / horasDia : 0
     const tarifaDiaPEN = g.tarifaDiaRaw
       ? (g.monedaTarifa === 'USD' ? g.tarifaDiaRaw * tipoCambio : g.tarifaDiaRaw)
       : 0
-    const { tarifaDiaRaw, diaCompleto, ...resto } = g
+    // Día trabajado = tarifa del día, completa. Pasadas las UMBRAL_PLANTA horas
+    // en planta (almuerzo incluido), cada hora de más va a tarifaDia / horasDia.
+    const planta = g.horasMarcadas ?? 0
+    const horasExtra = planta > UMBRAL_PLANTA ? Math.round((planta - UMBRAL_PLANTA) * 100) / 100 : 0
+    const costoHora = horasDia > 0 ? tarifaDiaPEN / horasDia : 0
+    const montoExtra = Math.round(horasExtra * costoHora * 100) / 100
+    const { tarifaDiaRaw, ...resto } = g
     return {
       ...resto,
-      dias: Math.round(dias * 100) / 100,
-      subtotal: Math.round(dias * tarifaDiaPEN * 100) / 100,
+      dias: 1,
+      horasExtra,
+      montoExtra,
+      marcajeLargo: planta > MARCAJE_LARGO,
+      subtotal: Math.round((tarifaDiaPEN + montoExtra) * 100) / 100,
     }
   }
 
