@@ -18,7 +18,7 @@ import {
 import { Checkbox } from '@/components/ui/checkbox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import SelectorAsignacion, { type AsignacionValue } from '@/components/shared/SelectorAsignacion'
-import { Loader2, Users, DollarSign, AlertTriangle, ShieldAlert, QrCode, Clock, CheckCircle2, ArrowRight, Plus, X, PenLine, Building2 } from 'lucide-react'
+import { Loader2, Users, DollarSign, AlertTriangle, ShieldAlert, QrCode, Clock, CheckCircle2, ArrowRight, Plus, X, PenLine, Building2, ChevronRight } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   previsualizarPagoTerceros,
@@ -533,19 +533,28 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
   // fila de día — las líneas ya vienen ordenadas por nombre/fecha del backend.
   // `esUltimoDeUsuario` marca dónde pintar el subtotal: al cierre del bloque
   // de esa persona (después de su último proyecto/día), no de cada proyecto.
-  const conCabeceras = useMemo(() => {
-    let anteriorGrupo = ''
-    return lineas.map((l, i) => {
-      const grupoKey = claveGrupo(l)
-      const esNuevoGrupo = grupoKey !== anteriorGrupo
-      anteriorGrupo = grupoKey
-      const anterior = lineas[i - 1]
-      const esPrimeroDeUsuario = !anterior || anterior.usuarioId !== l.usuarioId
-      const siguiente = lineas[i + 1]
-      const esUltimoDeUsuario = !siguiente || siguiente.usuarioId !== l.usuarioId
-      return { linea: l, esNuevoGrupo, esPrimeroDeUsuario, esUltimoDeUsuario, grupoKey }
-    })
+  // Una persona = un bloque plegable. Antes todos los días de todos iban
+  // desplegados en una sola lista: con seis o siete personas había que hacer
+  // scroll a ciegas para saber a cuántas se les está pagando.
+  const grupos = useMemo(() => {
+    const m = new Map<string, { usuarioId: string; nombre: string; lineas: LineaEditable[] }>()
+    for (const l of lineas) {
+      let g = m.get(l.usuarioId)
+      if (!g) { g = { usuarioId: l.usuarioId, nombre: l.nombre, lineas: [] }; m.set(l.usuarioId, g) }
+      g.lineas.push(l)
+    }
+    return [...m.values()]
   }, [lineas])
+
+  const [abiertos, setAbiertos] = useState<Set<string>>(new Set())
+  const alternar = (usuarioId: string) =>
+    setAbiertos((prev) => {
+      const s = new Set(prev)
+      if (s.has(usuarioId)) s.delete(usuarioId)
+      else s.add(usuarioId)
+      return s
+    })
+  const todosAbiertos = grupos.length > 0 && grupos.every((g) => abiertos.has(g.usuarioId))
 
   // Días marcados / total por persona, para el check de la persona entera.
   const diasPorUsuario = useMemo(() => {
@@ -643,121 +652,178 @@ export function PagoTercerosModal({ open, onOpenChange, onCreated }: PagoTercero
                 {diasConProblema} día{diasConProblema !== 1 && 's'} con horas de tarea pero sin marcaje completo — revisa si corresponde pagarlo antes de confirmar.
               </div>
             )}
+            {grupos.length > 0 && (
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Users className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  <span className="font-medium text-foreground">
+                    {grupos.filter((g) => (diasPorUsuario.get(g.usuarioId)?.incluidos ?? 0) > 0).length} de {grupos.length}
+                  </span>
+                  {' '}persona{grupos.length !== 1 && 's'} se les paga
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="ml-auto h-7 text-xs"
+                  onClick={() => setAbiertos(todosAbiertos ? new Set() : new Set(grupos.map((g) => g.usuarioId)))}
+                >
+                  {todosAbiertos ? 'Contraer todo' : 'Ver el detalle de todos'}
+                </Button>
+              </div>
+            )}
             <div className="space-y-2">
-              {conCabeceras.map(({ linea: l, esNuevoGrupo, esPrimeroDeUsuario, esUltimoDeUsuario, grupoKey }) => {
-                const key = claveLinea(l)
-                const info = ASISTENCIA_INFO[l.estadoAsistencia]
-                const Icono = info.icon
-                const persona = diasPorUsuario.get(l.usuarioId) ?? { incluidos: 0, total: 0 }
+              {grupos.map((g) => {
+                const persona = diasPorUsuario.get(g.usuarioId) ?? { incluidos: 0, total: 0 }
                 const personaFuera = persona.incluidos === 0
-                const cabeceraPersona = esPrimeroDeUsuario && (
-                  <div className={`mt-4 flex items-center gap-2.5 rounded-md border px-2.5 py-2 ${personaFuera ? 'bg-muted/40' : 'bg-teal-50/60 border-teal-200'}`}>
-                    <Checkbox
-                      checked={personaFuera ? false : persona.incluidos === persona.total ? true : 'indeterminate'}
-                      onCheckedChange={() => togglePersona(l.usuarioId)}
-                      disabled={creando}
-                      aria-label={`Pagar a ${l.nombre}`}
-                    />
-                    <span className={`text-sm font-semibold ${personaFuera ? 'text-muted-foreground line-through' : ''}`}>{l.nombre}</span>
-                    <span className="ml-auto text-xs text-muted-foreground">
-                      {personaFuera
-                        ? manuales.some((m) => m.usuarioId === l.usuarioId) ? 'solo días manuales' : 'no se paga ahora'
-                        : `${persona.incluidos} de ${persona.total} día${persona.total !== 1 ? 's' : ''}`}
-                    </span>
-                  </div>
-                )
-                // Persona desmarcada entera: solo su cabecera (y sus días manuales, si
-                // tiene), sin días de jornada ni descripción.
-                if (personaFuera) {
-                  if (!esPrimeroDeUsuario && !esUltimoDeUsuario) return null
-                  return (
-                    <div key={key}>
-                      {cabeceraPersona}
-                      {esUltimoDeUsuario && pieUsuario(l.usuarioId, l.nombre, true)}
-                    </div>
-                  )
-                }
+                const abierto = abiertos.has(g.usuarioId)
+                const subtotal = subtotalesPorUsuario.get(g.usuarioId) ?? 0
+                const tieneManuales = manuales.some((m) => m.usuarioId === g.usuarioId)
+                const proyectos = [...new Set(g.lineas.filter((l) => l.incluido).map((l) => l.proyectoCodigo))]
+                const nProvisional = g.lineas.filter((l) => l.incluido && l.provisional).length
+                const nSinTarifa = g.lineas.filter((l) => l.incluido && l.sinTarifa).length
+                const nRepetido = g.lineas.filter((l) => l.incluido && l.mismoDiaEn).length
+                let anteriorGrupo = ''
                 return (
-                  <div key={key}>
-                    {cabeceraPersona}
-                    {esNuevoGrupo && (
-                      <div className="mt-2 mb-1.5 space-y-1 pl-1">
-                        <div className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
-                          Proyecto
-                          <Badge variant="outline" className="text-[10px]">{l.proyectoCodigo}</Badge>
-                        </div>
-                        <Textarea
-                          value={descripciones[grupoKey] ?? ''}
-                          onChange={(e) => actualizarDescripcion(grupoKey, e.target.value)}
+                  <div key={g.usuarioId} className={`rounded-md border ${personaFuera ? 'bg-muted/40' : 'bg-teal-50/40 border-teal-200'}`}>
+                    {/* Cabecera: es el resumen de la persona y a la vez el disparador
+                        del acordeón. Plegada se ve a cuánta gente se le paga de un
+                        vistazo; desplegada, el detalle día por día. */}
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => alternar(g.usuarioId)}
+                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); alternar(g.usuarioId) } }}
+                      className="flex items-center gap-2 px-2.5 py-2 cursor-pointer select-none"
+                    >
+                      <ChevronRight className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${abierto ? 'rotate-90' : ''}`} />
+                      {/* El check no debe plegar ni desplegar. */}
+                      <span onClick={(e) => e.stopPropagation()} className="flex items-center">
+                        <Checkbox
+                          checked={personaFuera ? false : persona.incluidos === persona.total ? true : 'indeterminate'}
+                          onCheckedChange={() => togglePersona(g.usuarioId)}
                           disabled={creando}
-                          rows={2}
-                          className="text-xs resize-none"
-                          placeholder="Descripción de esta línea (se le indicará a la persona qué Recibo por Honorarios adjuntar)"
+                          aria-label={`Pagar a ${g.nombre}`}
                         />
+                      </span>
+                      <span className={`text-sm font-semibold truncate ${personaFuera ? 'text-muted-foreground line-through' : ''}`}>{g.nombre}</span>
+                      {!personaFuera && proyectos.map((pc) => (
+                        <Badge key={pc} variant="outline" className="text-[10px] shrink-0">{pc}</Badge>
+                      ))}
+                      {nProvisional > 0 && (
+                        <Badge variant="outline" className="text-[10px] gap-1 shrink-0 text-orange-700 border-orange-300 bg-orange-50" title={`${nProvisional} día(s) con la jornada sin aprobar`}>
+                          <AlertTriangle className="h-3 w-3" />{nProvisional}
+                        </Badge>
+                      )}
+                      {nSinTarifa > 0 && (
+                        <Badge variant="outline" className="text-[10px] shrink-0 text-amber-600 border-amber-300">sin tarifa</Badge>
+                      )}
+                      {nRepetido > 0 && (
+                        <Badge variant="outline" className="text-[10px] gap-1 shrink-0 text-red-700 border-red-300 bg-red-50" title={`${nRepetido} día(s) que ya cobra en otra liquidación`}>
+                          <ShieldAlert className="h-3 w-3" />{nRepetido}
+                        </Badge>
+                      )}
+                      <span className="ml-auto flex items-center gap-2 shrink-0 text-xs text-muted-foreground">
+                        {personaFuera
+                          ? tieneManuales ? 'solo días manuales' : 'no se paga ahora'
+                          : `${persona.incluidos} de ${persona.total} día${persona.total !== 1 ? 's' : ''}`}
+                        {!personaFuera && <span className="font-semibold text-foreground">S/ {subtotal.toFixed(2)}</span>}
+                      </span>
+                    </div>
+                    {abierto && (
+                      <div className="space-y-2 border-t bg-background/60 px-2.5 pb-2.5 pt-2">
+                        {!personaFuera && g.lineas.map((l) => {
+                          const key = claveLinea(l)
+                          const grupoKey = claveGrupo(l)
+                          const esNuevoGrupo = grupoKey !== anteriorGrupo
+                          anteriorGrupo = grupoKey
+                          const info = ASISTENCIA_INFO[l.estadoAsistencia]
+                          const Icono = info.icon
+                          return (
+                            <div key={key}>
+                              {esNuevoGrupo && (
+                                <div className="mt-2 mb-1.5 space-y-1 pl-1">
+                                  <div className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
+                                    Proyecto
+                                    <Badge variant="outline" className="text-[10px]">{l.proyectoCodigo}</Badge>
+                                  </div>
+                                  <Textarea
+                                    value={descripciones[grupoKey] ?? ''}
+                                    onChange={(e) => actualizarDescripcion(grupoKey, e.target.value)}
+                                    disabled={creando}
+                                    rows={2}
+                                    className="text-xs resize-none"
+                                    placeholder="Descripción de esta línea (se le indicará a la persona qué Recibo por Honorarios adjuntar)"
+                                  />
+                                </div>
+                              )}
+                              <div className={`border rounded-md p-2.5 flex items-start gap-3 ${l.provisional ? 'border-orange-300 bg-orange-50/40' : 'bg-background'} ${l.incluido ? '' : 'opacity-50'}`}>
+                                <Checkbox checked={l.incluido} onCheckedChange={() => toggleIncluido(key)} disabled={creando} className="mt-0.5" />
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="text-xs font-medium capitalize">{formatFechaCorta(l.fecha)}</span>
+                                    {l.sinTarifa && (
+                                      <Badge variant="outline" className="text-[10px] gap-1 text-amber-600 border-amber-300">
+                                        sin tarifa
+                                      </Badge>
+                                    )}
+                                    {l.provisional ? (
+                                      <Badge variant="outline" className="text-[10px] gap-1 text-orange-700 border-orange-300 bg-orange-50">
+                                        <AlertTriangle className="h-3 w-3" />
+                                        jornada {l.jornadaEstado === 'pendiente' ? 'sin aprobar' : 'sin cerrar'}
+                                      </Badge>
+                                    ) : null}
+                                    {l.tipoDia === 'oficina' && (
+                                      <Badge variant="outline" className="text-[10px] gap-1 text-sky-700 border-sky-300 bg-sky-50">
+                                        <Building2 className="h-3 w-3" />
+                                        oficina
+                                      </Badge>
+                                    )}
+                                    {l.mismoDiaEn && (
+                                      <Badge variant="outline" className="text-[10px] gap-1 text-red-700 border-red-300 bg-red-50">
+                                        <ShieldAlert className="h-3 w-3" />
+                                        ya cobra este día en {l.mismoDiaEn}
+                                      </Badge>
+                                    )}
+                                    <Badge variant="outline" className={`text-[10px] gap-1 ${info.className}`}>
+                                      <Icono className="h-3 w-3" />
+                                      {l.provisional && l.estadoAsistencia === 'sin_salida' ? 'sin salida marcada' : info.label}
+                                    </Badge>
+                                  </div>
+                                  <div className="text-xs text-muted-foreground mt-0.5 flex items-center gap-3 flex-wrap">
+                                    <span>
+                                      {l.provisional
+                                        ? 'día completo (provisional)'
+                                        : l.tipoDia === 'oficina'
+                                          ? `día de oficina por marcación (${l.horas}h en timesheet)`
+                                          : `${l.horas}h tarea`} ·{l.dias}d × {l.tarifaDia ?? 0} {l.monedaTarifa} = S/ {l.subtotal.toFixed(2)}
+                                      {l.monto !== l.subtotal && <span className="text-teal-700 font-medium"> (editado)</span>}
+                                    </span>
+                                    {(l.horaIngreso || l.horaSalida) && (
+                                      <span className="flex items-center gap-1">
+                                        <Clock className="h-3 w-3" />
+                                        {l.horaIngreso ?? '—'} a {l.horaSalida ?? '—'}
+                                        {l.horasMarcadas != null && ` (${l.horasMarcadas}h marcadas)`}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  step="0.01"
+                                  value={l.monto}
+                                  onChange={(e) => actualizarMonto(key, Number(e.target.value))}
+                                  disabled={creando || !l.incluido}
+                                  className={`w-28 shrink-0 ${SIN_FLECHAS}`}
+                                />
+                              </div>
+                            </div>
+                          )
+                        })}
+                        {pieUsuario(g.usuarioId, g.nombre, personaFuera)}
                       </div>
                     )}
-                    <div className={`border rounded-md p-2.5 flex items-start gap-3 ${l.provisional ? 'border-orange-300 bg-orange-50/40' : ''} ${l.incluido ? '' : 'opacity-50'}`}>
-                      <Checkbox checked={l.incluido} onCheckedChange={() => toggleIncluido(key)} disabled={creando} className="mt-0.5" />
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-xs font-medium capitalize">{formatFechaCorta(l.fecha)}</span>
-                          {l.sinTarifa && (
-                            <Badge variant="outline" className="text-[10px] gap-1 text-amber-600 border-amber-300">
-                              sin tarifa
-                            </Badge>
-                          )}
-                          {l.provisional ? (
-                            <Badge variant="outline" className="text-[10px] gap-1 text-orange-700 border-orange-300 bg-orange-50">
-                              <AlertTriangle className="h-3 w-3" />
-                              jornada {l.jornadaEstado === 'pendiente' ? 'sin aprobar' : 'sin cerrar'}
-                            </Badge>
-                          ) : null}
-                          {l.tipoDia === 'oficina' && (
-                            <Badge variant="outline" className="text-[10px] gap-1 text-sky-700 border-sky-300 bg-sky-50">
-                              <Building2 className="h-3 w-3" />
-                              oficina
-                            </Badge>
-                          )}
-                          {l.mismoDiaEn && (
-                            <Badge variant="outline" className="text-[10px] gap-1 text-red-700 border-red-300 bg-red-50">
-                              <ShieldAlert className="h-3 w-3" />
-                              ya cobra este día en {l.mismoDiaEn}
-                            </Badge>
-                          )}
-                          <Badge variant="outline" className={`text-[10px] gap-1 ${info.className}`}>
-                            <Icono className="h-3 w-3" />
-                            {l.provisional && l.estadoAsistencia === 'sin_salida' ? 'sin salida marcada' : info.label}
-                          </Badge>
-                        </div>
-                        <div className="text-xs text-muted-foreground mt-0.5 flex items-center gap-3 flex-wrap">
-                          <span>
-                            {l.provisional
-                              ? 'día completo (provisional)'
-                              : l.tipoDia === 'oficina'
-                                ? `día de oficina por marcación (${l.horas}h en timesheet)`
-                                : `${l.horas}h tarea`} ·{l.dias}d × {l.tarifaDia ?? 0} {l.monedaTarifa} = S/ {l.subtotal.toFixed(2)}
-                            {l.monto !== l.subtotal && <span className="text-teal-700 font-medium"> (editado)</span>}
-                          </span>
-                          {(l.horaIngreso || l.horaSalida) && (
-                            <span className="flex items-center gap-1">
-                              <Clock className="h-3 w-3" />
-                              {l.horaIngreso ?? '—'} a {l.horaSalida ?? '—'}
-                              {l.horasMarcadas != null && ` (${l.horasMarcadas}h marcadas)`}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <Input
-                        type="number"
-                        min={0}
-                        step="0.01"
-                        value={l.monto}
-                        onChange={(e) => actualizarMonto(key, Number(e.target.value))}
-                        disabled={creando || !l.incluido}
-                        className={`w-28 shrink-0 ${SIN_FLECHAS}`}
-                      />
-                    </div>
-                    {esUltimoDeUsuario && pieUsuario(l.usuarioId, l.nombre)}
                   </div>
                 )
               })}
