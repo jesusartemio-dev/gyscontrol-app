@@ -12,8 +12,20 @@ export async function GET() {
 
   const hace36h = new Date(Date.now() - 36 * 60 * 60 * 1000)
 
+  const userId = session.user.id
+
   const jornadas = await prisma.jornadaAsistencia.findMany({
-    where: { iniciadaEn: { gte: hace36h }, activa: true },
+    where: {
+      activa: true,
+      OR: [
+        { iniciadaEn: { gte: hace36h } },
+        // Y cualquiera donde esta persona haya marcado, sin importar cuándo se
+        // abrió. Un turno de parada puede pasar de 36 h; si la asistencia deja
+        // de listarse, se queda sin forma de cerrar su propia salida. Más abajo
+        // se descartan las que ya cerró.
+        { asistencias: { some: { userId } } },
+      ],
+    },
     orderBy: { iniciadaEn: 'desc' },
     select: {
       id: true,
@@ -38,6 +50,12 @@ export async function GET() {
       // viera su asistencia a nombre de otro, la tomara por una prueba y
       // abriera una segunda en paralelo.
       registroHorasCampo: { select: { supervisor: { select: { id: true, name: true } } } },
+      // Para saber si esta persona dejó su turno abierto aquí.
+      asistencias: {
+        where: { userId },
+        select: { tipo: true, fechaHora: true },
+        orderBy: { fechaHora: 'asc' },
+      },
       // Todos los proyectos del día bajo esta asistencia, no solo aquel con el
       // que se abrió: quien va a marcar tiene que ver que la cuadrilla toca dos.
       jornadas: {
@@ -47,8 +65,21 @@ export async function GET() {
     },
   })
 
+  const hace36hMs = hace36h.getTime()
   return NextResponse.json(
-    jornadas.map(({ jornadas: delDia, registroHorasCampo, ...j }) => ({
+    jornadas
+      // Las viejas solo se muestran si esta persona sigue con el turno abierto
+      // ahí; si ya marcó su salida, no tiene nada que hacer en esa asistencia.
+      .filter((j) => {
+        if (j.iniciadaEn.getTime() >= hace36hMs) return true
+        let abierto = 0
+        for (const a of j.asistencias) {
+          if (a.tipo === 'ingreso') abierto++
+          else if (abierto > 0) abierto--
+        }
+        return abierto > 0
+      })
+      .map(({ jornadas: delDia, registroHorasCampo, asistencias: _mias, ...j }) => ({
       ...j,
       // El responsable manda; el creador solo aparece si es otra persona.
       responsable: registroHorasCampo?.supervisor ?? j.supervisor,

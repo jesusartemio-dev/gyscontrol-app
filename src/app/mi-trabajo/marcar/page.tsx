@@ -462,7 +462,14 @@ export default function MarcarPage() {
                 )
               : null
             const dentroDeZona = distanciaASede != null && distanciaASede <= j.ubicacion.radioMetros
-            const puedeMarcarAqui = dentroDeZona && !esDeOtroDia
+            // Entrar a una asistencia de otro día no tiene sentido. Salir sí: un
+            // turno de parada empieza un día y termina al siguiente, y el sábado
+            // la cuadrilla de noche se quedó sin poder cerrar su jornada porque
+            // el domingo el botón ya no aparecía. Mientras tengas el ingreso
+            // abierto ahí, puedes marcar tu salida el día que sea.
+            const puedeMarcarIngreso = dentroDeZona && !esDeOtroDia
+            const puedeMarcarSalida = dentroDeZona && (!esDeOtroDia || !!yo?.dentro)
+            const soloSalida = puedeMarcarSalida && !puedeMarcarIngreso
             return (
               <div
                 key={j.id}
@@ -493,10 +500,16 @@ export default function MarcarPage() {
                       ))}
                       {esDeOtroDia && (
                         <span
-                          className="rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-white"
-                          title="Esta asistencia quedó abierta de un día anterior. Los marcajes que veas aquí son de ese día."
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-bold text-white ${
+                            yo?.dentro ? 'bg-emerald-600' : 'bg-amber-500'
+                          }`}
+                          title={
+                            yo?.dentro
+                              ? 'Tu turno empezó el día anterior y sigue abierto: puedes cerrarlo aquí.'
+                              : 'Esta asistencia quedó abierta de un día anterior. Los marcajes que veas aquí son de ese día.'
+                          }
                         >
-                          DE OTRO DÍA
+                          {yo?.dentro ? 'TU TURNO SIGUE ABIERTO' : 'DE OTRO DÍA'}
                         </span>
                       )}
                     </p>
@@ -607,32 +620,51 @@ export default function MarcarPage() {
                       </span>
                     </button>
 
-                    {puedeMarcarAqui && (
+                    {(puedeMarcarIngreso || puedeMarcarSalida) && (
                       <div className="mt-2 border-t border-blue-200 pt-2">
                         <p className="mb-1.5 text-[11px] text-blue-700">
-                          Estás dentro de la zona ({Math.round(distanciaASede!)} m). Puedes marcar
-                          en esta asistencia sin escanear el QR.
+                          {soloSalida ? (
+                            <>
+                              Tu turno de esta asistencia sigue abierto desde{' '}
+                              {yo?.ingreso ? horaLima(yo.ingreso.fechaHora) : 'ayer'}. Estás dentro
+                              de la zona ({Math.round(distanciaASede!)} m): cierra aquí tu salida
+                              aunque ya sea otro día.
+                            </>
+                          ) : (
+                            <>
+                              Estás dentro de la zona ({Math.round(distanciaASede!)} m). Puedes marcar
+                              en esta asistencia sin escanear el QR.
+                            </>
+                          )}
                         </p>
                         <div className="flex gap-2">
-                          <Button
-                            size="sm"
-                            className="h-8 flex-1 bg-emerald-600 text-xs hover:bg-emerald-700"
-                            disabled={loading}
-                            onClick={() => enviarMarcaje('ingreso', undefined, undefined, j.id)}
-                          >
-                            <LogIn className="mr-1 h-3.5 w-3.5" />
-                            Marcar ingreso aquí
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-8 flex-1 border-blue-300 bg-white text-xs text-blue-800 hover:bg-blue-100"
-                            disabled={loading}
-                            onClick={() => enviarMarcaje('salida', undefined, undefined, j.id)}
-                          >
-                            <LogOut className="mr-1 h-3.5 w-3.5" />
-                            Salida
-                          </Button>
+                          {puedeMarcarIngreso && (
+                            <Button
+                              size="sm"
+                              className="h-8 flex-1 bg-emerald-600 text-xs hover:bg-emerald-700"
+                              disabled={loading}
+                              onClick={() => enviarMarcaje('ingreso', undefined, undefined, j.id)}
+                            >
+                              <LogIn className="mr-1 h-3.5 w-3.5" />
+                              Marcar ingreso aquí
+                            </Button>
+                          )}
+                          {puedeMarcarSalida && (
+                            <Button
+                              size="sm"
+                              variant={soloSalida ? 'default' : 'outline'}
+                              className={
+                                soloSalida
+                                  ? 'h-8 flex-1 bg-blue-600 text-xs hover:bg-blue-700'
+                                  : 'h-8 flex-1 border-blue-300 bg-white text-xs text-blue-800 hover:bg-blue-100'
+                              }
+                              disabled={loading}
+                              onClick={() => enviarMarcaje('salida', undefined, undefined, j.id)}
+                            >
+                              <LogOut className="mr-1 h-3.5 w-3.5" />
+                              {soloSalida ? 'Cerrar mi turno (salida)' : 'Salida'}
+                            </Button>
+                          )}
                         </div>
                       </div>
                     )}
