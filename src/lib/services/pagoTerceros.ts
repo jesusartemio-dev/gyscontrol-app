@@ -154,15 +154,20 @@ function cruzarAsistencia(
   }
 }
 
-/** Días ya pagados (persona::proyecto::fecha) — incluye los pagados provisionalmente. */
+/**
+ * Días ya pagados, clave `usuarioId::fecha` — incluye los pagados
+ * provisionalmente. La clave NO lleva proyecto a propósito: un día se le paga
+ * una vez a la persona, y si ya se le pagó cargado a un proyecto, el mismo día
+ * no puede volver a salir cargado a otro.
+ */
 export async function diasTercerosPagados(fechaDesde: Date, fechaHasta: Date): Promise<Set<string>> {
   const pagados = await prisma.pagoTerceroDia.findMany({
     where: {
       fecha: { gte: new Date(fechaDesde.toISOString().slice(0, 10)), lte: new Date(fechaHasta.toISOString().slice(0, 10)) },
     },
-    select: { usuarioId: true, proyectoId: true, fecha: true },
+    select: { usuarioId: true, fecha: true },
   })
-  return new Set(pagados.map((p) => `${p.usuarioId}::${p.proyectoId}::${p.fecha.toISOString().slice(0, 10)}`))
+  return new Set(pagados.map((p) => `${p.usuarioId}::${p.fecha.toISOString().slice(0, 10)}`))
 }
 
 /**
@@ -286,7 +291,8 @@ export async function calcularGruposPagoTerceros(
   for (const r of registros) {
     const fechaKey = r.fechaTrabajo.toISOString().slice(0, 10)
     const key = `${r.usuarioId}::${r.proyectoId}::${fechaKey}`
-    if (pagados.has(key)) continue // ya se pagó (provisionalmente) ese día
+    // Ese día ya se le pagó, da igual en qué proyecto: no se paga de nuevo.
+    if (pagados.has(`${r.usuarioId}::${fechaKey}`)) continue
     const tarifaDia = r.user.empleado?.tarifaDia ?? null
 
     const actividad = nombreActividad(r.origenCampoMiembro?.registroCampoTarea)
@@ -373,8 +379,9 @@ export async function calcularGruposPagoTerceros(
       for (const { tarea, miembro: m } of j.tareas.flatMap((t) => t.miembros.map((miembro) => ({ tarea: t, miembro })))) {
         const actividad = nombreActividad(tarea)
         const key = `${m.usuarioId}::${j.proyectoId}::${fechaKey}`
-        // Ya pagado, o ese día ya tiene horas aprobadas en otra jornada: no duplicar.
-        if (pagados.has(key) || grupos.has(key)) continue
+        // Ya pagado ese día (en cualquier proyecto), o ese día ya tiene horas
+        // aprobadas en esta misma jornada: no duplicar.
+        if (pagados.has(`${m.usuarioId}::${fechaKey}`) || grupos.has(key)) continue
         const existente = provisionales.get(key)
         if (existente) {
           existente.horas += m.horas // misma persona en varias tareas de la jornada
@@ -415,11 +422,7 @@ export async function calcularGruposPagoTerceros(
   const oficina = new Map<string, Grupo>()
   const oficinaSinHoras: DiaOficinaSinHoras[] = []
   if (oficinaPorDia.size > 0) {
-    const ocupado = new Set<string>()
-    for (const k of pagados) {
-      const [u, , f] = k.split('::')
-      ocupado.add(`${u}::${f}`)
-    }
+    const ocupado = new Set(pagados)
     for (const g of [...grupos.values(), ...provisionales.values()]) ocupado.add(`${g.usuarioId}::${g.fecha}`)
 
     const horasOficina = await prisma.registroHoras.findMany({

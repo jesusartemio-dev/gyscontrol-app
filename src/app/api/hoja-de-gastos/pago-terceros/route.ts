@@ -154,7 +154,7 @@ export async function POST(req: Request) {
       // Un día manual cargado a un proyecto ocupa ese día: no puede ser uno ya
       // pagado ni uno que se esté pagando por jornada en esta misma liquidación.
       const pagados = await diasTercerosPagados(fechaDesde, fechaHasta)
-      const enEstaLiquidacion = new Set(diasValidos.map((d) => `${d.usuarioId}::${d.proyectoId}::${d.fecha}`))
+      const enEstaLiquidacion = new Set(diasValidos.map((d) => `${d.usuarioId}::${d.fecha}`))
 
       for (const m of manualesPayload) {
         const tercero = terceros.get(m.usuarioId)
@@ -171,7 +171,7 @@ export async function POST(req: Request) {
           )
         }
         if (m.proyectoId) {
-          const clave = `${m.usuarioId}::${m.proyectoId}::${m.fecha}`
+          const clave = `${m.usuarioId}::${m.fecha}`
           if (pagados.has(clave) || enEstaLiquidacion.has(clave)) {
             omitidas.push(`${tercero.nombre} / ${destino} / ${m.fecha} (día manual: ese día ya se paga)`)
             continue
