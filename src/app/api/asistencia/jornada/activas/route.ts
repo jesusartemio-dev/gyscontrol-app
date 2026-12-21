@@ -59,7 +59,10 @@ export async function GET() {
       // Todos los proyectos del día bajo esta asistencia, no solo aquel con el
       // que se abrió: quien va a marcar tiene que ver que la cuadrilla toca dos.
       jornadas: {
-        select: { proyecto: { select: { codigo: true, nombre: true } } },
+        select: {
+          proyecto: { select: { codigo: true, nombre: true } },
+          supervisor: { select: { id: true, name: true } },
+        },
         orderBy: { createdAt: 'asc' },
       },
     },
@@ -82,7 +85,10 @@ export async function GET() {
       .map(({ jornadas: delDia, registroHorasCampo, asistencias: _mias, ...j }) => ({
       ...j,
       // El responsable manda; el creador solo aparece si es otra persona.
-      responsable: registroHorasCampo?.supervisor ?? j.supervisor,
+      // Si la asistencia se abrió sin proyecto, no tiene jornada principal, así
+      // que el responsable sale de la primera jornada colgada del día antes de
+      // caer en el creador.
+      responsable: registroHorasCampo?.supervisor ?? delDia[0]?.supervisor ?? j.supervisor,
       creador: j.supervisor,
       proyectos: [
         ...new Map(

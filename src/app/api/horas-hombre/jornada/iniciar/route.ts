@@ -130,11 +130,11 @@ export async function POST(request: NextRequest) {
         supervisorId,
         fecha: new Date(Date.UTC(year, month - 1, day)),
       },
-      select: { id: true },
+      select: { id: true, registroHorasCampoId: true },
     })
 
-    const jornadaCreada = await prisma.$transaction((tx) =>
-      crearJornadaDeCampo(tx, {
+    const jornadaCreada = await prisma.$transaction(async (tx) => {
+      const creada = await crearJornadaDeCampo(tx, {
         proyectoId,
         proyectoEdtId: proyectoEdtId || null,
         supervisorId,
@@ -144,8 +144,22 @@ export async function POST(request: NextRequest) {
         ubicacion: ubicacion || null,
         estado: 'iniciado',
         asistenciaId: asistenciaDelDia?.id ?? null,
-      }, supervisorId),
-    )
+      }, supervisorId)
+
+      // Si la asistencia del día no tenía jornada principal, esta pasa a serlo.
+      // Sin ese enlace la asistencia se ve sin responsable y, peor, quien marca
+      // por QR no se da de alta en la jornada: el alta automática solo corre
+      // sobre la principal. Pasaba cuando se abría la asistencia sin elegir
+      // proyecto y el proyecto se iniciaba después desde Mi Jornada.
+      if (asistenciaDelDia && !asistenciaDelDia.registroHorasCampoId) {
+        await tx.jornadaAsistencia.update({
+          where: { id: asistenciaDelDia.id },
+          data: { registroHorasCampoId: creada.id, proyectoId },
+        })
+      }
+
+      return creada
+    })
 
     // Obtener la jornada con relaciones
     const jornada = await prisma.registroHorasCampo.findUnique({
