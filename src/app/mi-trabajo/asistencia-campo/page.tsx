@@ -39,6 +39,9 @@ interface ProyectoOption {
   codigo: string
   nombre: string
   clienteId: string | null
+  /** Proyecto interno: no es de un cliente, imputa a un centro de costo. */
+  esInterno?: boolean
+  centroCosto?: { id: string; nombre: string } | null
 }
 
 interface Jornada {
@@ -94,9 +97,13 @@ export default function AsistenciaCampoPage() {
 
   // Proyectos filtrados por el cliente de la ubicación seleccionada
   const clienteIdUbicacion = ubicaciones.find(u => u.id === ubicacionSel)?.clienteId ?? null
+  const proyectosDeCliente = proyectos.filter(p => !p.esInterno)
   const proyectosFiltrados = clienteIdUbicacion
-    ? proyectos.filter(p => p.clienteId === clienteIdUbicacion)
-    : proyectos
+    ? proyectosDeCliente.filter(p => p.clienteId === clienteIdUbicacion)
+    : proyectosDeCliente
+  // Los internos no son de ningún cliente, así que el filtro por sede no les
+  // aplica: se puede trabajar para almacén o SGI estando en planta del cliente.
+  const proyectosInternos = proyectos.filter(p => p.esInterno)
   const [jornada, setJornada] = useState<Jornada | null>(null)
   const [asistencias, setAsistencias] = useState<Asistencia[]>([])
   const [qrImg, setQrImg] = useState('')
@@ -161,11 +168,20 @@ export default function AsistenciaCampoPage() {
       .then(r => r.json())
       .then((u: Ubicacion[]) => setUbicaciones(u.filter((x: any) => x.activo !== false)))
 
-    fetch('/api/proyectos?estadosActivos=true')
+    // Con los internos: son el destino de las horas cuando el día no es de
+    // ningún proyecto de cliente (paradas administrativas, almacén, SGI...).
+    fetch('/api/proyectos?estadosActivos=true&includeInternos=true')
       .then(r => r.ok ? r.json() : [])
       .then(data => {
         const lista = Array.isArray(data) ? data : (data.proyectos || data.data || [])
-        setProyectos(lista.map((p: any) => ({ id: p.id, codigo: p.codigo, nombre: p.nombre, clienteId: p.clienteId ?? null })))
+        setProyectos(lista.map((p: any) => ({
+          id: p.id,
+          codigo: p.codigo,
+          nombre: p.nombre,
+          clienteId: p.clienteId ?? null,
+          esInterno: !!p.esInterno,
+          centroCosto: p.centroCosto ?? null,
+        })))
       })
       .catch(() => {})
 
@@ -651,26 +667,66 @@ export default function AsistenciaCampoPage() {
             </div>
             <div>
               <label className="mb-2 block text-sm font-medium">
-                Proyecto <span className="text-muted-foreground font-normal">(opcional)</span>
+                Proyecto del día
               </label>
               <Select value={proyectoSel || '__none__'} onValueChange={v => setProyectoSel(v === '__none__' ? '' : v)}>
-                <SelectTrigger>
+                <SelectTrigger className={!proyectoSel ? 'border-amber-400 text-amber-700' : undefined}>
                   <SelectValue placeholder="Selecciona proyecto del día" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="__none__">Sin proyecto</SelectItem>
-                  {proyectosFiltrados.map(p => (
-                    <SelectItem key={p.id} value={p.id}>
-                      <span className="font-mono text-xs text-muted-foreground mr-1">{p.codigo}</span>
-                      {p.nombre}
-                    </SelectItem>
-                  ))}
+                  {proyectosFiltrados.length > 0 && (
+                    <SelectGroup>
+                      <SelectLabel>Proyectos de cliente</SelectLabel>
+                      {proyectosFiltrados.map(p => (
+                        <SelectItem key={p.id} value={p.id}>
+                          <span className="font-mono text-xs text-muted-foreground mr-1">{p.codigo}</span>
+                          {p.nombre}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  )}
+                  {proyectosInternos.length > 0 && (
+                    <SelectGroup>
+                      <SelectLabel>Sin proyecto de cliente — va a un centro de costo</SelectLabel>
+                      {proyectosInternos.map(p => (
+                        <SelectItem key={p.id} value={p.id}>
+                          <span className="font-mono text-xs text-muted-foreground mr-1">{p.codigo}</span>
+                          {p.nombre}
+                          {p.centroCosto && (
+                            <span className="ml-1 text-xs text-muted-foreground">· {p.centroCosto.nombre}</span>
+                          )}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  )}
+                  <SelectGroup>
+                    <SelectLabel>Otro</SelectLabel>
+                    <SelectItem value="__none__">Sin proyecto</SelectItem>
+                  </SelectGroup>
                 </SelectContent>
               </Select>
-              {proyectoSel && (
+              {proyectoSel ? (
                 <p className="mt-1 text-xs text-blue-600">
                   Se creará automáticamente una jornada de trabajo para este proyecto
                 </p>
+              ) : (
+                // Abrir sin proyecto deja el día sin jornada: la gente marca, pero
+                // sus horas no llegan a ningún lado y nadie se entera hasta que se
+                // revisa. Ya pasó 42 veces. Si no hay proyecto de cliente, el
+                // destino correcto es un proyecto interno, no "sin proyecto".
+                <div className="mt-2 flex gap-2 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <div>
+                    <p className="font-medium">No estás eligiendo proyecto.</p>
+                    <p className="mt-0.5">
+                      La cuadrilla podrá marcar, pero el día no tendrá jornada de trabajo y sus horas
+                      no se cargarán a ningún proyecto ni centro de costo. Si hoy no es de un cliente,
+                      elige uno de los internos de la lista{proyectosInternos.length > 0 && (
+                        <> (<span className="font-mono">{proyectosInternos.map(p => p.codigo).join(', ')}</span>)</>
+                      )}.
+                    </p>
+                  </div>
+                </div>
               )}
             </div>
 

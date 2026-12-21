@@ -42,6 +42,9 @@ export async function GET(request: NextRequest) {
       where,
       include: {
         cliente: true,
+        // Los proyectos internos existen justamente para cargar trabajo a un
+        // centro de costo cuando no hay proyecto de cliente al que imputarlo.
+        centroCosto: { select: { id: true, nombre: true } },
         comercial: true,
         gestor: true,
         supervisor: true,
