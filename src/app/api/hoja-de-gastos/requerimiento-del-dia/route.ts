@@ -165,6 +165,16 @@ export async function POST(req: Request) {
     const montoAnticipo =
       Math.round((montoAlmuerzo + payload.pasajes.reduce((s, p) => s + Number(p.monto), 0)) * 100) / 100
 
+    // Quién existe de verdad, para no tumbar la transacción entera con una FK
+    // rota si llega un id viejo: ese pasaje se queda en "yo" y el
+    // requerimiento igual se crea.
+    const usuariosValidos = new Set(
+      (await prisma.user.findMany({
+        where: { id: { in: payload.pasajes.map((p) => p.usuarioId).filter(Boolean) } },
+        select: { id: true },
+      })).map((u) => u.id),
+    )
+
     const hoja = await prisma.$transaction(async (tx) => {
       const creada = await tx.hojaDeGastos.create({
         data: {
@@ -183,6 +193,8 @@ export async function POST(req: Request) {
         },
       })
 
+      // El almuerzo queda en `pagadoPor: 'yo'` (el default): lo paga de una el
+      // que abrió la jornada, para toda la cuadrilla, y se le devuelve a él.
       await tx.gastoLinea.create({
         data: {
           hojaDeGastosId: creada.id,
@@ -195,6 +207,15 @@ export async function POST(req: Request) {
       })
 
       for (const p of payload.pasajes) {
+        // El pasaje es de cada quien: va directo a SU cuenta, no a la del
+        // supervisor. Antes todas las líneas nacían en "yo" y el depósito
+        // entero caía en quien generaba el requerimiento, que después tenía
+        // que repartirlo a mano. El `usuarioId` ya venía en el payload y se
+        // estaba tirando. El del propio supervisor se queda en "yo": ese
+        // dinero sí salió de su bolsillo y tiene que contar contra el saldo de su
+        // requerimiento (ver la nota de GastoLinea.pagadoPor en el schema).
+        const esDelSupervisor =
+          !p.usuarioId || p.usuarioId === session.user.id || !usuariosValidos.has(p.usuarioId)
         await tx.gastoLinea.create({
           data: {
             hojaDeGastosId: creada.id,
@@ -202,6 +223,8 @@ export async function POST(req: Request) {
             descripcion: `Pasajes ${p.nombre}`,
             fecha: registroCampo.fechaTrabajo,
             monto: Number(p.monto),
+            pagadoPor: esDelSupervisor ? 'yo' : 'personal',
+            pagadoAPersonalId: esDelSupervisor ? null : p.usuarioId,
             updatedAt: new Date(),
           },
         })
