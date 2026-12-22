@@ -31,6 +31,11 @@ import { getClientes } from '@/lib/services/cliente'
 import { getUsuarios, type Usuario } from '@/lib/services/usuario'
 import type { Cliente } from '@/types/modelos'
 
+// En la cabecera basta "NEXA" o "QROMA": nombreCorto si está cargado, si no la primera palabra.
+function nombreCortoCliente(c: Cliente) {
+  return c.nombreCorto?.trim() || c.nombre.trim().split(/\s+/)[0]
+}
+
 export default function TarifasCampoPage() {
   const [tarifas, setTarifas] = useState<TarifaCampoPersonal[]>([])
   const [clientes, setClientes] = useState<Cliente[]>([])
@@ -243,7 +248,7 @@ export default function TarifasCampoPage() {
         </Select>
       </div>
 
-      <Card>
+      <Card className="w-fit max-w-full overflow-hidden">
         <CardContent className="p-0">
           {loading ? (
             <div className="flex items-center justify-center py-12">
@@ -255,21 +260,26 @@ export default function TarifasCampoPage() {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <Table className="text-sm">
+              <Table className="text-sm w-auto">
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
-                    <TableHead rowSpan={2} className="align-bottom min-w-[200px] sticky left-0 bg-background">Persona</TableHead>
+                    <TableHead rowSpan={2} className="h-auto py-1 align-bottom w-56 sticky left-0 bg-background">Persona</TableHead>
                     {columnas.map(c => (
-                      <TableHead key={c.id} colSpan={2} className="h-8 text-center border-l font-semibold text-foreground">
-                        {c.nombre}
+                      <TableHead
+                        key={c.id}
+                        colSpan={2}
+                        title={c.nombre}
+                        className="h-auto pt-2 pb-0.5 text-center border-l font-semibold text-foreground"
+                      >
+                        {nombreCortoCliente(c)}
                       </TableHead>
                     ))}
                   </TableRow>
                   <TableRow className="hover:bg-transparent">
                     {columnas.map(c => (
                       <React.Fragment key={c.id}>
-                        <TableHead className="h-7 text-right text-xs border-l">Almuerzo</TableHead>
-                        <TableHead className="h-7 text-right text-xs">Movilidad i/v</TableHead>
+                        <TableHead className="h-auto py-1 w-20 text-right text-xs font-normal border-l">Almuerzo</TableHead>
+                        <TableHead className="h-auto py-1 w-20 text-right text-xs font-normal">Movilidad</TableHead>
                       </React.Fragment>
                     ))}
                   </TableRow>
@@ -277,20 +287,20 @@ export default function TarifasCampoPage() {
                 <TableBody>
                   {filas.map(f => (
                     <TableRow key={f.usuario.id} className="group">
-                      <TableCell className="py-1.5 font-medium sticky left-0 bg-background">
+                      <TableCell className="py-1 font-medium whitespace-nowrap sticky left-0 bg-background">
                         {f.usuario.name || f.usuario.email}
                       </TableCell>
                       {columnas.map(c => {
                         const t = f.porCliente.get(c.id)
                         if (!t) {
                           return (
-                            <TableCell key={c.id} colSpan={2} className="py-1.5 text-center border-l">
+                            <TableCell key={c.id} colSpan={2} className="py-1 text-center border-l">
                               <button
                                 onClick={() => openCreateFor(c.id, f.usuario.id)}
                                 className="text-xs text-muted-foreground/40 hover:text-emerald-600 group-hover:text-muted-foreground"
                                 title={`Agregar tarifa en ${c.nombre}`}
                               >
-                                <Plus className="inline h-3 w-3" /> agregar
+                                <Plus className="inline h-3.5 w-3.5" />
                               </button>
                             </TableCell>
                           )
@@ -301,14 +311,14 @@ export default function TarifasCampoPage() {
                             <TableCell
                               onClick={() => openEdit(t)}
                               title={inactiva ? 'Tarifa inactiva — clic para ver o reactivar' : 'Clic para editar'}
-                              className={`py-1.5 text-right tabular-nums border-l cursor-pointer hover:bg-emerald-50 ${inactiva ? 'text-muted-foreground line-through' : ''}`}
+                              className={`py-1 px-3 text-right tabular-nums border-l cursor-pointer hover:bg-emerald-50 ${inactiva ? 'text-muted-foreground line-through' : ''}`}
                             >
                               {t.costoAlmuerzo.toFixed(2)}
                             </TableCell>
                             <TableCell
                               onClick={() => openEdit(t)}
                               title={inactiva ? 'Tarifa inactiva — clic para ver o reactivar' : 'Clic para editar'}
-                              className={`py-1.5 text-right tabular-nums cursor-pointer hover:bg-emerald-50 ${inactiva ? 'text-muted-foreground line-through' : ''}`}
+                              className={`py-1 px-3 text-right tabular-nums cursor-pointer hover:bg-emerald-50 ${inactiva ? 'text-muted-foreground line-through' : ''}`}
                             >
                               {t.costoMovilidad.toFixed(2)}
                             </TableCell>
@@ -320,7 +330,7 @@ export default function TarifasCampoPage() {
                 </TableBody>
               </Table>
               <p className="px-3 py-2 text-xs text-muted-foreground border-t">
-                Montos en S/. Clic en un monto para editarlo o desactivarlo; los tachados están inactivos.
+                S/ · movilidad ida y vuelta · clic en un monto para editar · tachado = inactiva
               </p>
             </div>
           )}
