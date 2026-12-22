@@ -3,7 +3,6 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -19,7 +18,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Plus, Pencil, Trash2, DollarSign, Loader2, Search, X } from 'lucide-react'
+import { Plus, Trash2, DollarSign, Loader2, Search, X } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   getTarifasCampo,
@@ -73,20 +72,56 @@ export default function TarifasCampoPage() {
     }
   }
 
-  const filtered = useMemo(() => {
-    let result = tarifas
-    if (clienteFiltro !== 'all') result = result.filter(t => t.clienteId === clienteFiltro)
+  // Matriz: una fila por persona, una columna (almuerzo + movilidad) por cliente con tarifas.
+  const columnas = useMemo(() => {
+    const ids = new Set(tarifas.map(t => t.clienteId))
+    if (clienteFiltro !== 'all') ids.add(clienteFiltro)
+    return clientes
+      .filter(c => ids.has(c.id) && (clienteFiltro === 'all' || c.id === clienteFiltro))
+      .sort((a, b) => a.nombre.localeCompare(b.nombre))
+  }, [tarifas, clientes, clienteFiltro])
+
+  const filas = useMemo(() => {
+    const porPersona = new Map<string, { usuario: TarifaCampoPersonal['usuario']; porCliente: Map<string, TarifaCampoPersonal> }>()
+    for (const t of tarifas) {
+      if (!porPersona.has(t.userId)) porPersona.set(t.userId, { usuario: t.usuario, porCliente: new Map() })
+      porPersona.get(t.userId)!.porCliente.set(t.clienteId, t)
+    }
+    let result = [...porPersona.values()]
+    if (clienteFiltro !== 'all') result = result.filter(f => f.porCliente.has(clienteFiltro))
     if (searchTerm) {
       const term = searchTerm.toLowerCase()
       result = result.filter(
-        t =>
-          t.usuario.name?.toLowerCase().includes(term) ||
-          t.usuario.email.toLowerCase().includes(term) ||
-          t.cliente.nombre.toLowerCase().includes(term)
+        f => f.usuario.name?.toLowerCase().includes(term) || f.usuario.email.toLowerCase().includes(term)
       )
     }
-    return result
+    return result.sort((a, b) => (a.usuario.name || a.usuario.email).localeCompare(b.usuario.name || b.usuario.email))
   }, [tarifas, clienteFiltro, searchTerm])
+
+  const openCreateFor = (cId: string, uId: string) => {
+    setEditing(null)
+    setClienteId(cId)
+    setUserId(uId)
+    setCostoAlmuerzo('')
+    setCostoMovilidad('')
+    setShowForm(true)
+  }
+
+  const handleReactivar = async () => {
+    if (!editing) return
+    try {
+      setSaving(true)
+      await updateTarifaCampo(editing.id, { activo: true })
+      toast.success('Tarifa reactivada')
+      setShowForm(false)
+      resetForm()
+      loadData()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Error al reactivar')
+    } finally {
+      setSaving(false)
+    }
+  }
 
   const resetForm = () => {
     setClienteId(clienteFiltro !== 'all' ? clienteFiltro : '')
@@ -113,6 +148,12 @@ export default function TarifasCampoPage() {
   const handleSave = async () => {
     if (!editing && (!clienteId || !userId)) {
       toast.error('Selecciona cliente y persona')
+      return
+    }
+    const existente = !editing && tarifas.find(t => t.clienteId === clienteId && t.userId === userId)
+    if (existente) {
+      toast.info('Esa persona ya tiene tarifa en ese cliente: edítala')
+      openEdit(existente)
       return
     }
     const almuerzo = Number(costoAlmuerzo)
@@ -164,7 +205,8 @@ export default function TarifasCampoPage() {
           </h1>
           <p className="text-sm text-muted-foreground">
             Costo de almuerzo y movilidad (ida y vuelta) por persona y cliente — se usa para prellenar el
-            &quot;Requerimiento del día&quot; en Gastos. {tarifas.length} tarifas · {activos} activas
+            &quot;Requerimiento del día&quot; en Gastos. {new Set(tarifas.map(t => t.userId)).size} personas ·{' '}
+            {tarifas.length} tarifas · {activos} activas
           </p>
         </div>
         <Button onClick={openCreate} className="bg-emerald-600 hover:bg-emerald-700">
@@ -177,7 +219,7 @@ export default function TarifasCampoPage() {
         <div className="relative flex-1 max-w-xs">
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input
-            placeholder="Buscar persona o cliente..."
+            placeholder="Buscar persona..."
             value={searchTerm}
             onChange={e => setSearchTerm(e.target.value)}
             className="pl-8 h-9"
@@ -207,50 +249,80 @@ export default function TarifasCampoPage() {
             <div className="flex items-center justify-center py-12">
               <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
             </div>
-          ) : filtered.length === 0 ? (
+          ) : filas.length === 0 ? (
             <div className="text-center py-12 text-muted-foreground">
               No se encontraron tarifas de campo
             </div>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Persona</TableHead>
-                  <TableHead>Cliente</TableHead>
-                  <TableHead>Almuerzo</TableHead>
-                  <TableHead>Movilidad (ida y vuelta)</TableHead>
-                  <TableHead>Estado</TableHead>
-                  <TableHead className="w-[80px]"></TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filtered.map(item => (
-                  <TableRow key={item.id}>
-                    <TableCell className="font-medium">{item.usuario.name || item.usuario.email}</TableCell>
-                    <TableCell>{item.cliente.nombre}</TableCell>
-                    <TableCell>S/ {item.costoAlmuerzo.toFixed(2)}</TableCell>
-                    <TableCell>S/ {item.costoMovilidad.toFixed(2)}</TableCell>
-                    <TableCell>
-                      <Badge variant={item.activo ? 'default' : 'secondary'} className="text-xs">
-                        {item.activo ? 'Activo' : 'Inactivo'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex gap-1">
-                        <button onClick={() => openEdit(item)} className="p-1 rounded hover:bg-muted">
-                          <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
-                        </button>
-                        {item.activo && (
-                          <button onClick={() => setDeleteTarget(item)} className="p-1 rounded hover:bg-red-50">
-                            <Trash2 className="h-3.5 w-3.5 text-red-500" />
-                          </button>
-                        )}
-                      </div>
-                    </TableCell>
+            <div className="overflow-x-auto">
+              <Table className="text-sm">
+                <TableHeader>
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead rowSpan={2} className="align-bottom min-w-[200px] sticky left-0 bg-background">Persona</TableHead>
+                    {columnas.map(c => (
+                      <TableHead key={c.id} colSpan={2} className="h-8 text-center border-l font-semibold text-foreground">
+                        {c.nombre}
+                      </TableHead>
+                    ))}
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                  <TableRow className="hover:bg-transparent">
+                    {columnas.map(c => (
+                      <React.Fragment key={c.id}>
+                        <TableHead className="h-7 text-right text-xs border-l">Almuerzo</TableHead>
+                        <TableHead className="h-7 text-right text-xs">Movilidad i/v</TableHead>
+                      </React.Fragment>
+                    ))}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filas.map(f => (
+                    <TableRow key={f.usuario.id} className="group">
+                      <TableCell className="py-1.5 font-medium sticky left-0 bg-background">
+                        {f.usuario.name || f.usuario.email}
+                      </TableCell>
+                      {columnas.map(c => {
+                        const t = f.porCliente.get(c.id)
+                        if (!t) {
+                          return (
+                            <TableCell key={c.id} colSpan={2} className="py-1.5 text-center border-l">
+                              <button
+                                onClick={() => openCreateFor(c.id, f.usuario.id)}
+                                className="text-xs text-muted-foreground/40 hover:text-emerald-600 group-hover:text-muted-foreground"
+                                title={`Agregar tarifa en ${c.nombre}`}
+                              >
+                                <Plus className="inline h-3 w-3" /> agregar
+                              </button>
+                            </TableCell>
+                          )
+                        }
+                        const inactiva = !t.activo
+                        return (
+                          <React.Fragment key={c.id}>
+                            <TableCell
+                              onClick={() => openEdit(t)}
+                              title={inactiva ? 'Tarifa inactiva — clic para ver o reactivar' : 'Clic para editar'}
+                              className={`py-1.5 text-right tabular-nums border-l cursor-pointer hover:bg-emerald-50 ${inactiva ? 'text-muted-foreground line-through' : ''}`}
+                            >
+                              {t.costoAlmuerzo.toFixed(2)}
+                            </TableCell>
+                            <TableCell
+                              onClick={() => openEdit(t)}
+                              title={inactiva ? 'Tarifa inactiva — clic para ver o reactivar' : 'Clic para editar'}
+                              className={`py-1.5 text-right tabular-nums cursor-pointer hover:bg-emerald-50 ${inactiva ? 'text-muted-foreground line-through' : ''}`}
+                            >
+                              {t.costoMovilidad.toFixed(2)}
+                            </TableCell>
+                          </React.Fragment>
+                        )
+                      })}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+              <p className="px-3 py-2 text-xs text-muted-foreground border-t">
+                Montos en S/. Clic en un monto para editarlo o desactivarlo; los tachados están inactivos.
+              </p>
+            </div>
           )}
         </CardContent>
       </Card>
@@ -330,7 +402,25 @@ export default function TarifasCampoPage() {
               />
             </div>
           </div>
-          <DialogFooter className="pt-2">
+          <DialogFooter className="pt-2 sm:justify-between gap-2">
+            {editing ? (
+              editing.activo ? (
+                <Button
+                  variant="ghost"
+                  className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                  onClick={() => { setDeleteTarget(editing); setShowForm(false) }}
+                  disabled={saving}
+                >
+                  <Trash2 className="h-4 w-4 mr-1" />
+                  Desactivar
+                </Button>
+              ) : (
+                <Button variant="ghost" onClick={handleReactivar} disabled={saving}>
+                  Reactivar
+                </Button>
+              )
+            ) : <span />}
+            <div className="flex gap-2">
             <Button variant="outline" onClick={() => { setShowForm(false); resetForm() }} disabled={saving}>
               Cancelar
             </Button>
@@ -338,6 +428,7 @@ export default function TarifasCampoPage() {
               {saving && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}
               {editing ? 'Guardar' : 'Crear'}
             </Button>
+            </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>
