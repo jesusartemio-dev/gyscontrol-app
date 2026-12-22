@@ -189,6 +189,9 @@ model Cliente {
   /// del Word de la Matriz de Comunicaciones) — la razón social completa
   /// suele partir la celda en varias líneas. Fallback a `nombre` si vacío.
   nombreCorto                String?
+  /// Almuerzo de campo por persona y día (S/), igual para todos en este cliente.
+  /// El pasaje sí es por persona: TarifaCampoPersonal.costoMovilidad.
+  costoAlmuerzoCampo         Float?
   ruc                        String?
   direccion                  String?
   telefono                   String?

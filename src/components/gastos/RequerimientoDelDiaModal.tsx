@@ -17,7 +17,7 @@ import {
 import { Loader2, Users, CalendarClock, AlertTriangle } from 'lucide-react'
 import { toast } from 'sonner'
 import { getJornadasEnCurso, type JornadaEnCurso } from '@/lib/services/registroHorasCampo'
-import { getTarifasCampo } from '@/lib/services/tarifaCampo'
+import { getTarifasCampo, getAlmuerzoCliente } from '@/lib/services/tarifaCampo'
 import { crearRequerimientoDelDia } from '@/lib/services/hojaDeGastos'
 
 interface RequerimientoDelDiaModalProps {
@@ -81,13 +81,18 @@ export function RequerimientoDelDiaModal({ open, onOpenChange, onCreated }: Requ
     setJornadaSel(jornada)
     try {
       setLoadingTarifas(true)
-      const tarifas = await getTarifasCampo(jornada.proyecto.clienteId)
+      const [tarifas, almuerzoCliente] = await Promise.all([
+        getTarifasCampo(jornada.proyecto.clienteId),
+        getAlmuerzoCliente(jornada.proyecto.clienteId),
+      ])
       const tarifasPorUsuario = new Map(tarifas.filter(t => t.activo).map(t => [t.userId, t]))
 
+      // El almuerzo es uno solo por cliente y va para todos los de la jornada, tengan o no
+      // tarifa de pasaje. Si el cliente aún no lo tiene configurado, se usa el de cada tarifa.
       let totalAlmuerzo = 0
       const pasajesResueltos: PasajeEditable[] = jornada.miembros.map(m => {
         const tarifa = tarifasPorUsuario.get(m.userId)
-        totalAlmuerzo += tarifa?.costoAlmuerzo || 0
+        totalAlmuerzo += almuerzoCliente ?? (tarifa?.costoAlmuerzo || 0)
         return {
           usuarioId: m.userId,
           nombre: m.nombre || 'Sin nombre',

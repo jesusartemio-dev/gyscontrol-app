@@ -25,6 +25,7 @@ import {
   createTarifaCampo,
   updateTarifaCampo,
   deleteTarifaCampo,
+  updateAlmuerzoCliente,
   type TarifaCampoPersonal,
 } from '@/lib/services/tarifaCampo'
 import { getClientes } from '@/lib/services/cliente'
@@ -52,8 +53,11 @@ export default function TarifasCampoPage() {
 
   const [clienteId, setClienteId] = useState('')
   const [userId, setUserId] = useState('')
-  const [costoAlmuerzo, setCostoAlmuerzo] = useState('')
   const [costoMovilidad, setCostoMovilidad] = useState('')
+
+  // Almuerzo: uno solo por cliente (el pasaje es por persona).
+  const [almuerzoCliente, setAlmuerzoCliente] = useState<Cliente | null>(null)
+  const [almuerzoValor, setAlmuerzoValor] = useState('')
 
   useEffect(() => {
     loadData()
@@ -77,7 +81,7 @@ export default function TarifasCampoPage() {
     }
   }
 
-  // Matriz: una fila por persona, una columna (almuerzo + movilidad) por cliente con tarifas.
+  // Matriz: una fila por persona y una columna de pasaje por cliente con tarifas.
   const columnas = useMemo(() => {
     const ids = new Set(tarifas.map(t => t.clienteId))
     if (clienteFiltro !== 'all') ids.add(clienteFiltro)
@@ -107,7 +111,6 @@ export default function TarifasCampoPage() {
     setEditing(null)
     setClienteId(cId)
     setUserId(uId)
-    setCostoAlmuerzo('')
     setCostoMovilidad('')
     setShowForm(true)
   }
@@ -131,7 +134,6 @@ export default function TarifasCampoPage() {
   const resetForm = () => {
     setClienteId(clienteFiltro !== 'all' ? clienteFiltro : '')
     setUserId('')
-    setCostoAlmuerzo('')
     setCostoMovilidad('')
     setEditing(null)
   }
@@ -145,7 +147,6 @@ export default function TarifasCampoPage() {
     setEditing(item)
     setClienteId(item.clienteId)
     setUserId(item.userId)
-    setCostoAlmuerzo(String(item.costoAlmuerzo))
     setCostoMovilidad(String(item.costoMovilidad))
     setShowForm(true)
   }
@@ -161,18 +162,19 @@ export default function TarifasCampoPage() {
       openEdit(existente)
       return
     }
-    const almuerzo = Number(costoAlmuerzo)
     const movilidad = Number(costoMovilidad)
-    if (!Number.isFinite(almuerzo) || almuerzo < 0 || !Number.isFinite(movilidad) || movilidad < 0) {
-      toast.error('Los montos deben ser números válidos mayores o iguales a 0')
+    if (costoMovilidad === '' || !Number.isFinite(movilidad) || movilidad < 0) {
+      toast.error('El pasaje debe ser un número mayor o igual a 0')
       return
     }
     try {
       setSaving(true)
       if (editing) {
-        await updateTarifaCampo(editing.id, { costoAlmuerzo: almuerzo, costoMovilidad: movilidad })
+        await updateTarifaCampo(editing.id, { costoMovilidad: movilidad })
         toast.success('Tarifa actualizada')
       } else {
+        // El almuerzo de la tarifa ya no se usa; se guarda el del cliente para no dejar un 0 engañoso.
+        const almuerzo = clientes.find(c => c.id === clienteId)?.costoAlmuerzoCampo ?? 0
         await createTarifaCampo({ clienteId, userId, costoAlmuerzo: almuerzo, costoMovilidad: movilidad })
         toast.success('Tarifa creada')
       }
@@ -198,6 +200,31 @@ export default function TarifasCampoPage() {
     }
   }
 
+  const openAlmuerzo = (c: Cliente) => {
+    setAlmuerzoCliente(c)
+    setAlmuerzoValor(c.costoAlmuerzoCampo != null ? String(c.costoAlmuerzoCampo) : '')
+  }
+
+  const handleSaveAlmuerzo = async () => {
+    if (!almuerzoCliente) return
+    const valor = almuerzoValor.trim() === '' ? null : Number(almuerzoValor)
+    if (valor !== null && (!Number.isFinite(valor) || valor < 0)) {
+      toast.error('El almuerzo debe ser un número mayor o igual a 0')
+      return
+    }
+    try {
+      setSaving(true)
+      await updateAlmuerzoCliente(almuerzoCliente.id, valor)
+      toast.success(`Almuerzo de ${nombreCortoCliente(almuerzoCliente)} actualizado`)
+      setAlmuerzoCliente(null)
+      loadData()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Error al guardar el almuerzo')
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const activos = tarifas.filter(t => t.activo).length
 
   return (
@@ -209,7 +236,7 @@ export default function TarifasCampoPage() {
             Tarifas de Campo
           </h1>
           <p className="text-sm text-muted-foreground">
-            Costo de almuerzo y movilidad (ida y vuelta) por persona y cliente — se usa para prellenar el
+            Almuerzo por cliente y pasaje (ida y vuelta) por persona — se usa para prellenar el
             &quot;Requerimiento del día&quot; en Gastos. {new Set(tarifas.map(t => t.userId)).size} personas ·{' '}
             {tarifas.length} tarifas · {activos} activas
           </p>
@@ -263,24 +290,18 @@ export default function TarifasCampoPage() {
               <Table className="text-sm w-auto">
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
-                    <TableHead rowSpan={2} className="h-auto py-1 align-bottom w-56 sticky left-0 bg-background">Persona</TableHead>
+                    <TableHead className="h-auto py-1.5 align-bottom w-56 sticky left-0 bg-background">Persona</TableHead>
                     {columnas.map(c => (
-                      <TableHead
-                        key={c.id}
-                        colSpan={2}
-                        title={c.nombre}
-                        className="h-auto pt-2 pb-0.5 text-center border-l font-semibold text-foreground"
-                      >
-                        {nombreCortoCliente(c)}
+                      <TableHead key={c.id} title={c.nombre} className="h-auto py-1.5 w-28 text-right border-l align-bottom">
+                        <div className="font-semibold text-foreground">{nombreCortoCliente(c)}</div>
+                        <button
+                          onClick={() => openAlmuerzo(c)}
+                          className={`text-[11px] font-normal hover:underline ${c.costoAlmuerzoCampo == null ? 'text-amber-600' : 'text-emerald-700'}`}
+                          title="Almuerzo por persona y día en este cliente — clic para editar"
+                        >
+                          {c.costoAlmuerzoCampo == null ? 'almuerzo sin definir' : `almuerzo ${c.costoAlmuerzoCampo.toFixed(2)}`}
+                        </button>
                       </TableHead>
-                    ))}
-                  </TableRow>
-                  <TableRow className="hover:bg-transparent">
-                    {columnas.map(c => (
-                      <React.Fragment key={c.id}>
-                        <TableHead className="h-auto py-1 w-20 text-right text-xs font-normal border-l">Almuerzo</TableHead>
-                        <TableHead className="h-auto py-1 w-20 text-right text-xs font-normal">Movilidad</TableHead>
-                      </React.Fragment>
                     ))}
                   </TableRow>
                 </TableHeader>
@@ -294,11 +315,11 @@ export default function TarifasCampoPage() {
                         const t = f.porCliente.get(c.id)
                         if (!t) {
                           return (
-                            <TableCell key={c.id} colSpan={2} className="py-1 text-center border-l">
+                            <TableCell key={c.id} className="py-1 text-right border-l">
                               <button
                                 onClick={() => openCreateFor(c.id, f.usuario.id)}
                                 className="text-xs text-muted-foreground/40 hover:text-emerald-600 group-hover:text-muted-foreground"
-                                title={`Agregar tarifa en ${c.nombre}`}
+                                title={`Agregar pasaje en ${c.nombre}`}
                               >
                                 <Plus className="inline h-3.5 w-3.5" />
                               </button>
@@ -307,22 +328,14 @@ export default function TarifasCampoPage() {
                         }
                         const inactiva = !t.activo
                         return (
-                          <React.Fragment key={c.id}>
-                            <TableCell
-                              onClick={() => openEdit(t)}
-                              title={inactiva ? 'Tarifa inactiva — clic para ver o reactivar' : 'Clic para editar'}
-                              className={`py-1 px-3 text-right tabular-nums border-l cursor-pointer hover:bg-emerald-50 ${inactiva ? 'text-muted-foreground line-through' : ''}`}
-                            >
-                              {t.costoAlmuerzo.toFixed(2)}
-                            </TableCell>
-                            <TableCell
-                              onClick={() => openEdit(t)}
-                              title={inactiva ? 'Tarifa inactiva — clic para ver o reactivar' : 'Clic para editar'}
-                              className={`py-1 px-3 text-right tabular-nums cursor-pointer hover:bg-emerald-50 ${inactiva ? 'text-muted-foreground line-through' : ''}`}
-                            >
-                              {t.costoMovilidad.toFixed(2)}
-                            </TableCell>
-                          </React.Fragment>
+                          <TableCell
+                            key={c.id}
+                            onClick={() => openEdit(t)}
+                            title={inactiva ? 'Tarifa inactiva — clic para ver o reactivar' : 'Clic para editar'}
+                            className={`py-1 px-3 text-right tabular-nums border-l cursor-pointer hover:bg-emerald-50 ${inactiva ? 'text-muted-foreground line-through' : ''}`}
+                          >
+                            {t.costoMovilidad.toFixed(2)}
+                          </TableCell>
                         )
                       })}
                     </TableRow>
@@ -330,7 +343,7 @@ export default function TarifasCampoPage() {
                 </TableBody>
               </Table>
               <p className="px-3 py-2 text-xs text-muted-foreground border-t">
-                S/ · movilidad ida y vuelta · clic en un monto para editar · tachado = inactiva
+                S/ · pasaje ida y vuelta · clic para editar · tachado = inactiva
               </p>
             </div>
           )}
@@ -346,8 +359,8 @@ export default function TarifasCampoPage() {
             </DialogTitle>
             <DialogDescription>
               {editing
-                ? 'Modifica los montos de almuerzo y movilidad.'
-                : 'Configura el costo de almuerzo y movilidad para una persona en un cliente.'}
+                ? 'Modifica el pasaje de esta persona. El almuerzo se define por cliente.'
+                : 'Configura el pasaje de una persona en un cliente. El almuerzo se define por cliente.'}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 pt-2">
@@ -388,19 +401,7 @@ export default function TarifasCampoPage() {
               </div>
             )}
             <div className="space-y-1.5">
-              <Label>Costo de almuerzo (S/) <span className="text-red-500">*</span></Label>
-              <Input
-                type="number"
-                min={0}
-                step="0.01"
-                value={costoAlmuerzo}
-                onChange={(e) => setCostoAlmuerzo(e.target.value)}
-                placeholder="0.00"
-                disabled={saving}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Costo de movilidad, ida y vuelta (S/) <span className="text-red-500">*</span></Label>
+              <Label>Pasaje, ida y vuelta (S/) <span className="text-red-500">*</span></Label>
               <Input
                 type="number"
                 min={0}
@@ -439,6 +440,41 @@ export default function TarifasCampoPage() {
               {editing ? 'Guardar' : 'Crear'}
             </Button>
             </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!almuerzoCliente} onOpenChange={(open) => { if (!open) setAlmuerzoCliente(null) }}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Almuerzo en {almuerzoCliente ? nombreCortoCliente(almuerzoCliente) : ''}</DialogTitle>
+            <DialogDescription>
+              Monto por persona y día. Es el mismo para todos en este cliente y se suma por cada persona
+              de la jornada en el requerimiento del día.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1.5 pt-2">
+            <Label>Almuerzo (S/)</Label>
+            <Input
+              type="number"
+              min={0}
+              step="0.01"
+              value={almuerzoValor}
+              onChange={(e) => setAlmuerzoValor(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') handleSaveAlmuerzo() }}
+              placeholder="0.00"
+              disabled={saving}
+              autoFocus
+            />
+          </div>
+          <DialogFooter className="pt-2">
+            <Button variant="outline" onClick={() => setAlmuerzoCliente(null)} disabled={saving}>
+              Cancelar
+            </Button>
+            <Button onClick={handleSaveAlmuerzo} disabled={saving} className="bg-emerald-600 hover:bg-emerald-700">
+              {saving && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}
+              Guardar
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

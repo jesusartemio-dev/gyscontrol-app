@@ -367,6 +367,7 @@ export interface Cliente {
   // Nombre corto para celdas angostas de documentos (ej. tabla de contactos
   // del Word de la Matriz de Comunicaciones) — fallback a `nombre` si vacío.
   nombreCorto?: string | null
+  costoAlmuerzoCampo?: number | null
   ruc?: string
   direccion?: string
   telefono?: string

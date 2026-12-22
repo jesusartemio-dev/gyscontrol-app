@@ -72,3 +72,26 @@ export async function deleteTarifaCampo(id: string): Promise<void> {
     throw new Error(err.error || 'Error al eliminar tarifa de campo')
   }
 }
+
+// Almuerzo de campo: uno solo por cliente (el pasaje es por persona).
+export async function getAlmuerzoCliente(clienteId: string): Promise<number | null> {
+  const res = await fetch(buildApiUrl(`${BASE_URL}/almuerzo-cliente?clienteId=${encodeURIComponent(clienteId)}`))
+  if (!res.ok) {
+    const err = await res.json()
+    throw new Error(err.error || 'Error al obtener almuerzo del cliente')
+  }
+  const data = await res.json()
+  return data.costoAlmuerzoCampo ?? null
+}
+
+export async function updateAlmuerzoCliente(clienteId: string, costoAlmuerzoCampo: number | null): Promise<void> {
+  const res = await fetch(buildApiUrl(`${BASE_URL}/almuerzo-cliente`), {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ clienteId, costoAlmuerzoCampo }),
+  })
+  if (!res.ok) {
+    const err = await res.json()
+    throw new Error(err.error || 'Error al guardar almuerzo del cliente')
+  }
+}
